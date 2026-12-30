@@ -2,13 +2,15 @@
 
 [![testes](https://github.com/codigosfilosoficos/b2b-recon-br/actions/workflows/testes.yml/badge.svg)](https://github.com/codigosfilosoficos/b2b-recon-br/actions/workflows/testes.yml)
 
-Monta um dossiê de risco de um fornecedor brasileiro a partir de fontes públicas e diz o que perguntar a ele antes de assinar o contrato. Python puro, sem nenhuma dependência. ([English summary](#english-summary))
+Fiz essa ferramenta para investigar fornecedor antes de assinar contrato. Você passa o site ou o CNPJ, ela junta o que é público e monta um relatório com o risco e o que perguntar para a empresa.
 
-![Início do relatório em HTML, com um carimbo de risco crítico, os dados cadastrais e a linha do tempo de uma empresa fictícia](docs/img/relatorio.png)
+É só Python, não precisa instalar mais nada. ([in English](#in-english))
 
-## Experimente agora
+![Relatório de demonstração, com risco crítico, dados cadastrais e linha do tempo de uma empresa inventada](docs/img/relatorio.png)
 
-A demonstração roda sem internet, com uma empresa fictícia:
+## Testar
+
+Essa demonstração usa uma empresa inventada e roda sem internet:
 
 ```bash
 git clone https://github.com/codigosfilosoficos/b2b-recon-br
@@ -16,142 +18,121 @@ cd b2b-recon-br
 python3 -m b2brecon --demo
 ```
 
-Só precisa de Python 3.9 ou mais novo, em Linux ou macOS.
+Precisa de Python 3.9 ou mais novo, no Linux ou no macOS. No Windows eu não testei.
 
-## O que ele responde
+## Usar
 
-| Pergunta | Onde procura |
-| --- | --- |
-| A empresa existe e está regular? | Receita Federal, CEIS e CNEP |
-| Quem controla o domínio? | RDAP, com WHOIS de reserva |
-| Alguém consegue enviar boleto falso em nome dela? | SPF, DKIM e DMARC |
-| O que ela deixou exposto? | Logs de certificados, DNS e dono de cada IP |
-| O site é bem cuidado? | HTTP e TLS, só no modo ativo |
-| A história que ela conta tem lastro? | Datas de quatro fontes e o CNPJ exibido no site |
-
-São 42 verificações. O [catálogo](docs/REGRAS.md) explica cada uma: por que importa, o que fazer e o que perguntar.
-
-## Uso
+Rode de dentro da pasta do projeto:
 
 ```bash
-# Modo passivo: só consulta terceiros, nunca o site do fornecedor
+# pelo site
 python3 -m b2brecon fornecedor.com.br
 
-# Só com o CNPJ: ele procura o site e só aceita com prova de que é da empresa
+# só pelo CNPJ (ela tenta achar o site sozinha)
 python3 -m b2brecon 12.ABC.345/01DE-35
 
-# Modo ativo: também visita o site, e grava o relatório para anexar ao processo
+# visita o site também e salva o relatório em HTML
 python3 -m b2brecon fornecedor.com.br --ativo --html relatorio.html
 
-# Com o que você já sabe, ele compara mais coisas
+# com o que você já sabe, ela compara mais coisa
 python3 -m b2brecon fornecedor.com.br --cnpj 12.ABC.345/01DE-35 --desde 2009 --contrato 80000
 
-# Vários fornecedores, do maior risco para o menor
+# vários de uma vez: um por linha, com site, CNPJ ou site,CNPJ
 python3 -m b2brecon --lista fornecedores.txt --pasta dossies
 ```
 
-Na lista, cada linha tem o site, o CNPJ ou os dois separados por vírgula.
+O resto das opções está em `python3 -m b2brecon --ajuda`. Se quiser o comando `b2brecon` em qualquer pasta: `pipx install git+https://github.com/codigosfilosoficos/b2b-recon-br`.
 
-`python3 -m b2brecon --ajuda` mostra todas as opções. Para ter o comando `b2brecon` no terminal, use `pipx install git+https://github.com/codigosfilosoficos/b2b-recon-br`. Para levar tudo em um arquivo só:
+## O que ela olha
 
-```bash
-mkdir -p build && cp -r b2brecon b2brecon/__main__.py build/
-python3 -m zipapp build -o b2brecon.pyz
-python3 b2brecon.pyz --demo
-```
+- se a empresa existe, se está ativa e se tem sanção pública (Receita, CEIS e CNEP)
+- de quem é o domínio e desde quando
+- se dá para mandar e-mail falso em nome dela (SPF, DKIM e DMARC)
+- subdomínios e servidores que aparecem em fonte pública
+- se o que ela conta bate: ano de fundação, CNPJ do site, capital
+- como está o site, só com `--ativo`
 
-As sanções do CEIS e do CNEP vêm da cópia mensal do [OpenCNPJ](https://opencnpj.org). Para consultar direto no Portal da Transparência, defina uma [chave gratuita](https://portaldatransparencia.gov.br/api-de-dados) em `PORTAL_TRANSPARENCIA_TOKEN`.
+São 42 verificações. Todas estão explicadas [aqui](docs/REGRAS.md).
 
-### Acompanhar um fornecedor
+## Onde ela já errou
 
-Guarde o JSON e compare depois. A ferramenta mostra o que piorou, o que melhorou e o que mudou, como um subdomínio novo ou outro titular no domínio:
+A primeira versão que rodei de verdade deu "risco baixo" para o meu blog, que nem empresa é. Depois disse que 146 de 150 subdomínios de um domínio grande estavam ativos, e era o DNS que respondia sim para qualquer nome. Contei essa história [no blog](https://codigosfilosoficos.blog/laboratorios/b2b-recon-br-silencio-nao-e-aprovacao/).
 
-```bash
-python3 -m b2brecon fornecedor.com.br --json marco.json
-python3 -m b2brecon fornecedor.com.br --anterior marco.json --json abril.json --falhar-em alta
-```
+Por causa disso, hoje funciona assim:
 
-Com `--falhar-em`, o código de saída é 3 quando há achado naquela gravidade ou acima, o que serve para agendamento e CI. Com `--ndjson`, sai um evento por linha, pronto para um SIEM:
+- Se uma fonte cai, aparece "sem resposta". Não conta como aprovado.
+- "Risco baixo" só sai se a Receita confirmar que a empresa está ativa e se pelo menos 60% das verificações tiverem resposta.
+- Quando é só uma suspeita, o relatório avisa que é indício e pesa metade.
 
-```json
-{"timestamp":"2026-12-29T21:45:34-03:00","b2brecon":{"evento":"achado","alvo":"aurora-transportes.example","regra":"EML-03","severidade":"alta"}}
-```
+O índice de 0 a 100 serve para comparar um fornecedor com outro. Os pesos fui eu que escolhi, não é ciência. Estão em `b2brecon/risco.py`, pode mudar.
 
-## Como ler o resultado
+## O que ela não faz
 
-- **Sem resposta não é aprovação.** Se uma fonte cai, a verificação sai como "sem resposta" e a cobertura diminui. O nível só aparece como baixo quando a empresa está ativa na Receita e a cobertura chega a 60%.
-- **Indício não é prova.** Quando a evidência só sugere, o achado vem marcado e pesa metade. O CNPJ do site pode ser diferente porque é golpe ou porque é do mesmo grupo econômico.
-- **O índice serve para ordenar.** Cada falha ocupa uma parte do que ainda falta para 100: crítica 60%, alta 25%, média 10%, baixa 2%. É uma escolha deste projeto, não uma medida científica, e fica em `b2brecon/risco.py`.
+- Não olha processo, protesto nem dívida.
+- A base da Receita que ela usa é atualizada uma vez por mês. Antes de assinar, confira no site da Receita.
+- Só com o CNPJ, às vezes não acha o site. Se o domínio está no nome de um sócio, por exemplo.
+- Subdomínio que nunca teve certificado próprio não aparece.
+- Não achar DKIM não quer dizer que não tem. Pode estar com outro nome.
+- Só lê a página inicial do site.
+- As APIs são gratuitas e de vez em quando caem. Se acontecer, rode de novo mais tarde.
 
-## Quem fica sabendo da consulta
+O resultado é um começo de conversa com o fornecedor. Não use para acusar ninguém.
+
+## Quem fica sabendo que você pesquisou
+
+Sem `--ativo`, ela não acessa o site do fornecedor. Mas as fontes recebem a consulta:
 
 | Quem | O que recebe | Quando |
 | --- | --- | --- |
-| Cloudflare ou Google (DNS sobre HTTPS) | Nomes consultados | Sempre |
-| Registro.br ou o registro do domínio | Domínio | Sempre |
-| crt.sh e Cert Spotter (HackerTarget de reserva) | Domínio | Sempre |
-| Wayback Machine | Endereço do site | Sempre |
-| Team Cymru | Faixa do IP, por DNS | Sempre |
-| BrasilAPI ou Minha Receita | CNPJ | Se houver CNPJ |
-| OpenCNPJ | CNPJ | Se houver CNPJ |
-| Portal da Transparência | CNPJ e a sua chave | Se houver chave |
+| Cloudflare ou Google (DNS) | Nomes consultados | Quase sempre |
+| Registro.br ou o registro do domínio | Domínio | Quase sempre |
+| crt.sh, Cert Spotter ou HackerTarget | Domínio | Se houver site |
+| Wayback Machine | Endereço do site | Se houver site |
+| Team Cymru | Faixa do IP, por DNS | Se houver site |
+| BrasilAPI ou Minha Receita, e OpenCNPJ | CNPJ | Se houver CNPJ |
+| Portal da Transparência | CNPJ e a sua chave | Se você configurar a chave |
 | GitHub | Nome da conta | Com `--github` |
 | **O próprio fornecedor** | Uma visita identificada como B2B-Recon-BR | **Só com `--ativo`** |
 
-O modo ativo abre a página inicial por HTTP e HTTPS, lê `security.txt`, conta os autores se o site for WordPress e tenta uma conexão com TLS antigo. Não varre portas, não testa senhas e não explora falhas.
+O DNS do fornecedor também recebe perguntas, mas elas chegam pelo Cloudflare ou Google, sem o seu IP. Algumas são nomes sorteados que começam com `b2brecon-`.
 
-Quando você informa só o CNPJ, o DNS e o Registro.br também recebem os nomes que a busca do site testa.
+Com `--ativo`, ela abre a página inicial, lê o `security.txt`, vê se um WordPress mostra a lista de autores e testa se o site aceita TLS antigo. Não varre porta, não testa senha e não explora falha.
 
-No modo passivo, os servidores DNS do fornecedor recebem perguntas do resolvedor público, sem o seu endereço. Algumas usam nomes sorteados, com o prefixo `b2brecon-`, para reconhecer curingas.
+## Acompanhar um fornecedor
 
-## Decisões de projeto
+Salve o resultado e compare depois:
 
-**Nenhuma dependência.** Uma ferramenta que avalia a cadeia de fornecedores não deveria aumentar a sua. O cliente DNS, o WHOIS e a leitura das chaves DKIM são código próprio, e nem `dig` nem `whois` precisam estar instalados.
+```bash
+python3 -m b2brecon fornecedor.com.br --json marco.json
+python3 -m b2brecon fornecedor.com.br --anterior marco.json --falhar-em alta
+```
 
-**O alvo é tratado como hostil.** Ele controla o DNS, o site e quase todos os textos do relatório:
+Ela mostra o que piorou, o que melhorou e o que mudou. Com `--falhar-em`, o comando termina com código 3 se tiver achado daquela gravidade para cima, bom para deixar agendado. Para mandar para um SIEM, use `--ndjson`.
 
-- redirecionamento para rede interna é recusado, e a conexão usa o mesmo IP que foi validado, o que evita SSRF e troca de DNS no meio do caminho;
-- sequências de escape são removidas antes de chegar ao terminal;
-- o relatório em HTML não tem JavaScript e proíbe qualquer carregamento externo;
-- respostas têm limite de tamanho e de tempo.
+As sanções vêm da cópia mensal do [OpenCNPJ](https://opencnpj.org). Se preferir direto do Portal da Transparência, pegue uma [chave gratuita](https://portaldatransparencia.gov.br/api-de-dados) e coloque em `PORTAL_TRANSPARENCIA_TOKEN`.
 
-**Dados pessoais no mínimo.** Nomes de pessoas físicas aparecem só com as iniciais, a não ser que você use `--mostrar-pessoais`. CPF nunca é guardado, e os arquivos são gravados com leitura só para você.
+## Como foi feito
 
-**CNPJ com letras.** A Receita emite CNPJ alfanumérico desde julho de 2026. A validação aceita os dois formatos.
+Boa parte do código e dos testes eu fiz com ajuda de IA.
 
-A [arquitetura](docs/ARQUITETURA.md) mostra como as partes se encaixam.
+Não usa nenhuma biblioteca de fora. Achei estranho uma ferramenta que avalia fornecedor depender de um monte de pacote de terceiro.
 
-## Limites
+O site investigado pode ser malicioso, então ela não segue redirecionamento para rede interna, limpa o que vai para o terminal e gera um HTML sem JavaScript. Nome de pessoa física aparece só com as iniciais, e CPF não é guardado. A parte técnica está em [ARQUITETURA.md](docs/ARQUITETURA.md).
 
-- A base aberta da Receita é atualizada uma vez por mês. Confirme a situação no comprovante oficial antes de assinar.
-- Só com o CNPJ, a busca pode não achar o site, por exemplo quando o domínio está no nome de um sócio. Nesse caso só o cadastro é avaliado, e o nível nunca sai baixo.
-- Subdomínio que nunca teve certificado público não aparece. Um certificado curinga, como `*.empresa.com.br`, também esconde os nomes.
-- Com um curinga no DNS, até nome apagado responde. Nesse caso o relatório mostra o curinga no lugar dos nomes.
-- Não encontrar DKIM não prova que falta: o seletor pode ter outro nome.
-- Só a página inicial é lida. O CNPJ pode estar em outra.
-- Não consulta processos, protestos nem dívidas.
-- As APIs usadas são gratuitas e às vezes ficam fora do ar ou limitam as consultas.
-
-## Uso responsável
-
-Feito para avaliar fornecedores, cuidar da própria superfície externa e estudar. Tenha uma finalidade legítima para tratar os dados, como pede a LGPD, e trate o resultado como ponto de partida para conversar com o fornecedor, não como acusação.
-
-## Desenvolvimento
-
-Os testes não usam a internet e também não têm dependências:
+Para rodar os testes, que não usam internet:
 
 ```bash
 python3 -m unittest
 ```
 
-Mudou uma regra? Atualize o catálogo com `python3 -m b2brecon --regras > docs/REGRAS.md`. Um teste avisa se ele ficar para trás.
+Achou erro? Abre uma issue.
 
-## English summary
+## In English
 
-B2B-Recon-BR builds a vendor risk dossier for Brazilian companies from public sources, using only the Python standard library. Give it a website or just a CNPJ, the company tax ID. It cross-checks the federal company registry, domain registration (RDAP), email authentication, certificate transparency logs and the vendor's website, then reports 42 checks with evidence, confidence and questions to ask the vendor. It is passive by default: the vendor is contacted only with `--ativo`. Failed sources lower the coverage score and never count as a pass. Output formats are terminal, HTML, Markdown, JSON and NDJSON for SIEM. Try it offline with `python3 -m b2brecon --demo`. The interface and reports are in Portuguese.
+B2B-Recon-BR checks Brazilian vendors using public sources only. Give it a website or a CNPJ (company tax ID) and it reports 42 checks, with evidence and questions to ask the vendor. Python standard library only. It never visits the vendor's website unless you pass `--ativo`. If a source fails, the check shows as unanswered, not as a pass. Much of the code was written with AI help. Reports are in Portuguese. Try `python3 -m b2brecon --demo`.
 
 ## Licença
 
-[MIT](LICENSE). O arquivo `b2brecon/_sufixos.py` vem da [Public Suffix List](https://publicsuffix.org) e continua sob a [MPL 2.0](LICENSES/MPL-2.0.txt).
+[MIT](LICENSE). O arquivo `b2brecon/_sufixos.py` vem da [Public Suffix List](https://publicsuffix.org) e segue a [MPL 2.0](LICENSES/MPL-2.0.txt).
 
-Feito por [Matheus Gagliotti](https://codigosfilosoficos.blog).
+[Matheus Gagliotti](https://codigosfilosoficos.blog)
