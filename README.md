@@ -113,8 +113,6 @@ As sanções vêm da cópia mensal do [OpenCNPJ](https://opencnpj.org). Se prefe
 
 ## Como foi feito
 
-Boa parte do código e dos testes eu fiz com ajuda de IA.
-
 Não usa nenhuma biblioteca de fora. Achei estranho uma ferramenta que avalia fornecedor depender de um monte de pacote de terceiro.
 
 O site investigado pode ser malicioso, então ela não segue redirecionamento para rede interna, limpa o que vai para o terminal e gera um HTML sem JavaScript. Nome de pessoa física aparece só com as iniciais, e CPF não é guardado. A parte técnica está em [ARQUITETURA.md](docs/ARQUITETURA.md).
@@ -129,7 +127,7 @@ Achou erro? Abre uma issue.
 
 ## In English
 
-B2B-Recon-BR checks Brazilian vendors using public sources only. Give it a website or a CNPJ (company tax ID) and it reports 42 checks, with evidence and questions to ask the vendor. Python standard library only. It never visits the vendor's website unless you pass `--ativo`. If a source fails, the check shows as unanswered, not as a pass. Much of the code was written with AI help. Reports are in Portuguese. Try `python3 -m b2brecon --demo`.
+B2B-Recon-BR checks Brazilian vendors using public sources only. Give it a website or a CNPJ (company tax ID) and it reports 42 checks, with evidence and questions to ask the vendor. Python standard library only. It never visits the vendor's website unless you pass `--ativo`. If a source fails, the check shows as unanswered, not as a pass. Reports are in Portuguese. Try `python3 -m b2brecon --demo`.
 
 ## Licença
 
