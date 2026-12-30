@@ -41,10 +41,12 @@ def _motivo_sem_empresa(caso: Caso) -> Resultado:
     "CNPJ ativo",
     problema="CNPJ irregular ou não localizado",
     severidades="crítica (baixada, inapta ou nula), alta (suspensa), média (não localizada)",
-    impacto="Empresa baixada, inapta ou nula não pode emitir nota fiscal, e o contrato fica "
-    "sem uma das partes.",
+    impacto="Empresa baixada, inapta ou nula não pode emitir nota fiscal eletrônica. Nota de "
+    "empresa baixada ou inapta também não abate imposto, a não ser que você prove o pagamento e "
+    "a entrega.",
     recomendacao="Confirme no comprovante de inscrição emitido no site da Receita.",
     pergunta="Qual a situação atual do CNPJ? Pode enviar o comprovante de inscrição emitido hoje?",
+    referencia="IN RFB 2.119/2022, arts. 49 e 51",
 )
 def _situacao(caso: Caso) -> Resultado:
     empresa = caso.fatos.empresa
@@ -60,8 +62,8 @@ def _situacao(caso: Caso) -> Resultado:
     desde = f" desde {data_br(empresa.situacao_desde)}" if empresa.situacao_desde else ""
     if empresa.situacao == "ATIVA":
         return ok(f"Situação cadastral ativa{desde}.")
-    motivo = f" Motivo: {empresa.situacao_motivo.lower()}." if empresa.situacao_motivo else ""
-    evidencia = f"Situação cadastral {empresa.situacao.lower()}{desde}.{motivo}"
+    motivo = f" ({empresa.situacao_motivo.lower()})" if empresa.situacao_motivo else ""
+    evidencia = f"Situação cadastral {empresa.situacao.lower()}{desde}{motivo}."
     if empresa.situacao in ("BAIXADA", "INAPTA", "NULA"):
         return falha(CRITICA, evidencia)
     if empresa.situacao == "SUSPENSA":

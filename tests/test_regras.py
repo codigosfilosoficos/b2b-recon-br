@@ -181,6 +181,11 @@ class Regras(unittest.TestCase):
                 (DUVIDA, {}),
             ],
         )
+        inapta = empresa(situacao="INAPTA", situacao_motivo="OMISSAO DE DECLARACOES")
+        self.assertEqual(
+            verificar("EMP-01", Fatos(empresa=inapta)).evidencia,
+            "Situação cadastral inapta desde 01/01/2015 (omissao de declaracoes).",
+        )
         self.conferir(
             "EMP-02",
             [

@@ -1,6 +1,6 @@
 """B2B-Recon-BR: dossiê de risco de fornecedores a partir de fontes públicas."""
 
-__version__ = "5.2.0"
+__version__ = "5.2.1"
 
 URL_PROJETO = "https://github.com/codigosfilosoficos/b2b-recon-br"
 

@@ -88,11 +88,13 @@ Qualquer pessoa cria um subdomínio gratuito em minutos, sem se identificar. Nã
 
 **Falha como:** CNPJ irregular ou não localizado. **Gravidade:** crítica (baixada, inapta ou nula), alta (suspensa), média (não localizada).
 
-Empresa baixada, inapta ou nula não pode emitir nota fiscal, e o contrato fica sem uma das partes.
+Empresa baixada, inapta ou nula não pode emitir nota fiscal eletrônica. Nota de empresa baixada ou inapta também não abate imposto, a não ser que você prove o pagamento e a entrega.
 
 **O que fazer:** Confirme no comprovante de inscrição emitido no site da Receita.
 
 **Pergunte:** Qual a situação atual do CNPJ? Pode enviar o comprovante de inscrição emitido hoje?
+
+Referência: IN RFB 2.119/2022, arts. 49 e 51.
 
 ### EMP-02 Tempo de empresa
 

@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 5.2.1 (30/12/2026)
+
+- O texto da EMP-01 explica o que muda para quem contrata uma empresa baixada ou inapta e cita a norma. Antes dizia que o contrato ficava sem uma das partes, o que não vale para a inapta.
+- A pergunta ao fornecedor não repete mais a palavra "Motivo".
+
 ## 5.2.0 (30/12/2026)
 
 ### Novo
