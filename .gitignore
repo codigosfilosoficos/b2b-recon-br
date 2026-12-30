@@ -1,5 +1,26 @@
-*.txt
-dossies/
-relatorio_*
-.DS_Store
+# Dossiês falam de terceiros e nunca devem ir para o repositório
+/dossies/
+/relatorio_*
+/*.html
+/*.json
+/*.ndjson
+/*.md
+!/README.md
+!/CHANGELOG.md
+!/SECURITY.md
+/*.txt
+/*.csv
+
+# Python
 __pycache__/
+*.egg-info/
+/build/
+/dist/
+/.venv/
+*.pyz
+.mypy_cache/
+.ruff_cache/
+
+# Segredos e sistema
+.env
+.DS_Store

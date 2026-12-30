@@ -1,138 +1,148 @@
-# 🛡️ B2B-Recon-BR — Passive OSINT & Vendor Risk CLI
+# B2B-Recon-BR
 
-![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue?logo=python&logoColor=white)
-![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(stdlib)-brightgreen)
-![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux-lightgrey)
-![Recon Mode](https://img.shields.io/badge/Recon-100%25%20Passive-orange)
-![License MIT](https://img.shields.io/badge/License-MIT-purple)
+[![testes](https://github.com/codigosfilosoficos/b2b-recon-br/actions/workflows/testes.yml/badge.svg)](https://github.com/codigosfilosoficos/b2b-recon-br/actions/workflows/testes.yml)
 
-Ferramenta CLI de **reconhecimento passivo (OSINT)**, **avaliação de risco de terceiros (TPRM / Due Diligence B2B)** e **auditoria de superfície externa**, escrita inteiramente com a biblioteca padrão do Python 3 (*Zero External Dependencies*).
+Monta um dossiê de risco de um fornecedor brasileiro a partir de fontes públicas e diz o que perguntar a ele antes de assinar o contrato. Python puro, sem nenhuma dependência. ([English summary](#english-summary))
 
-> *"No mercado digital, o HTML aceita qualquer narrativa. Os protocolos DNS, os logs de transparência TLS e os registros societários não."*
+![Início do relatório em HTML, com um carimbo de risco crítico, os dados cadastrais e a linha do tempo de uma empresa fictícia](docs/img/relatorio.png)
 
----
+## Experimente agora
 
-## ⚡ Por que esta ferramenta existe?
-
-Em processos de parceria comercial, contratação de fornecedores técnicos ou triagem de incidentes no Brasil, validar se uma operação digital possui lastro jurídico e maturidade mínima de segurança exige cruzar múltiplas fontes desconectadas (Registro.br, Receita Federal, DNS, Certificate Transparency, ASN e cabeçalhos HTTP).
-
-O **B2B-Recon-BR** automatiza essa correlação em **~10 segundos**, identificando discrepâncias clássicas entre o posicionamento comercial e a infraestrutura real — como servidores compartilhados vazando o IP de origem por trás de WAF/CDN, ausência de políticas anti-spoofing (`_dmarc`), APIs administrativas expostas e CNPJs recém-criados com baixo capital social.
-
-### Decisão de Arquitetura: *Zero Dependencies*
-Projetado propositalmente **sem pacotes externos (`pip`)** — utilizando apenas `ssl`, `socket`, `urllib.request`, `json` e `subprocess` nativos, combinados com `whois` e `dig` do sistema operacional. Isso garante:
-- Execução imediata em qualquer estação de resposta a incidentes, container ou Mac/Linux limpo.
-- **Risco zero de ataques à cadeia de suprimentos (*Supply Chain / PyPI Typosquatting*)**.
-
----
-
-## 🧭 Arquitetura e Pipeline de Coleta (7 Camadas)
-
-```text
-                    +-----------------------------+
-
-                    |   Alvo (Domínio / CNPJ)     |
-                    +--------------+--------------+
-                                   |
-       +---------------------------+---------------------------+
-
-       |                           |                           |
-       v                           v                           v
-[1. Identidade & Lastro]   [2. DNS & Borda Web]       [3. Superfície & Código]
- ├─ WHOIS (registro.br)     ├─ Registros A / MX / TXT  ├─ CT Logs (crt.sh)
- ├─ Auto-extração CNPJ      ├─ Origin IP Leak via SPF  ├─ Fallback HackerTarget
- └─ Receita / QSA           ├─ TLS Socket (Porta 443)  ├─ GitHub API Activity
-    (via BrasilAPI)         ├─ Hardening HTTP Headers  └─ WP REST User Enum
-                            └─ ASN Mapping (ipinfo.io)
-                                   |
-                                   v
-                    +-----------------------------+
-
-                    |  Dossiê de Risco no Terminal|
-                    +-----------------------------+
-```
-
----
-
-## 🔍 Matriz de Verificações e Vetores Auditados
-
-| Módulo | Fonte / Protocolo | O que é auditado | Impacto / Risco Detectado |
-| :--- | :--- | :--- | :--- |
-| **`[1]` WHOIS** | `whois.registro.br` / Porta 43 | Titular civil/jurídico, CPF/CNPJ mascarado, criação e expiração | Domínios recém-criados (risco de fraude) ou registrados em nome de terceiros/laranjas. |
-| **`[2]` Societário** | Receita Federal (`BrasilAPI`) | Razão social, status cadastral, capital social, CNAE, endereço e QSA | Empresas inaptas, sedes puramente virtuais ou subcapitalizadas (`<= R$ 5.000`). |
-| **`[3]` DNS & SPF** | `dig` (`A`, `MX`, `TXT`) | Uso de e-mail corporativo vs. gratuito e parseamento de blocos `ip4:` no SPF | **Bypass de WAF/Cloudflare** por vazamento do IP real de origem no registro SPF. |
-| **`[4]` Hardening** | HTTPS `HEAD` / `GET` | Fingerprinting passivo e checagem de `HSTS`, `CSP`, `X-Frame-Options`, `nosniff` | Ausência de proteções contra *Clickjacking*, *XSS*, *MIME Sniffing* e downgrade SSL. |
-| **`[5]` Subdomínios**| `crt.sh` + `HackerTarget` | Logs públicos de *Certificate Transparency* com *fallback* anti-HTTP 429 | Painéis esquecidos (`cpanel.`, `dev.`, `homolog.`, `propostas.`) fora do proxy. |
-| **`[6]` GitHub** | GitHub REST API | Idade da conta, repositórios públicos, linguagens e timestamp do último *push* | Inconsistência entre senioridade técnica declarada e histórico real de código. |
-| **`[7]` Rede & App** | `ipinfo.io`, TLS Socket, `_dmarc` | ASN real do backend, expiração TLS, política DMARC e `/wp-json/wp/v2/users` | Hospedagem compartilhada exposta, **spoofing de boletos/e-mail** e vazamento de admin WP. |
-
----
-
-## 🖥️ Exemplo Real de Execução (Baseline Blindado)
-
-```text
-$ ./b2brecon.py codigosfilosoficos.blog
-================================================================
- AUDITORIA OSINT, INFRA & SEGURANÇA B2B v4.0
- Alvo: codigosfilosoficos.blog | Data: 2026-12-29 21:45:34
-================================================================
-
-[3] DNS, E-MAIL (MX) E EXPOSIÇÃO DE ORIGEM (SPF)
- IPs (A) : 104.21.14.58, 172.67.158.25
- E-mail  : ⚠️ Sem MX corporativo
- TXT     : "v=spf1 -all"
-
-[4] STACK WEB, HEADERS & HARDENING
- server: cloudflare
- cf-ray: a71d05cecbe61a57-GRU
- Hardening: HSTS: ✅ | CSP: ✅ | X-Frame-Options: ✅ | X-Content-Type: ✅
-
-[5] SUBDOMÍNIOS PÚBLICOS (SSL LOGS / PASSIVE DNS)
-  • codigosfilosoficos.blog
-
-[7] DATACENTER REAL (ASN), TLS, DMARC & EXPOSIÇÃO WP
- IP 104.21.14.58    -> AS13335 Cloudflare, Inc. | San Francisco/California (US)
- IP 172.67.158.25   -> AS13335 Cloudflare, Inc. | San Francisco/California (US)
- TLS/SSL : TLSv1.3 | Emissor: Google Trust Services | Expira: 2027-02-09 (41 dias)
- DMARC   : ✅ "v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s;"
- WP API  : ✅ Protegida ou não utiliza WordPress.
-================================================================
-```
-
----
-
-## 🚀 Instalação e Uso
-
-Pré-requisitos nativos em sistemas UNIX (macOS / Linux): `python3`, `whois` e `dig` (`dnsutils` / `bind-tools`).
+A demonstração roda sem internet, com uma empresa fictícia:
 
 ```bash
-git clone https://github.com/codigosfilosoficos/b2b-recon-br.git
+git clone https://github.com/codigosfilosoficos/b2b-recon-br
 cd b2b-recon-br
-chmod +x b2brecon.py
+python3 -m b2brecon --demo
 ```
 
-### Modos de Operação
+Só precisa de Python 3.9 ou mais novo, em Linux ou macOS.
+
+## O que ele responde
+
+| Pergunta | Onde procura |
+| --- | --- |
+| A empresa existe e está regular? | Receita Federal, CEIS e CNEP |
+| Quem controla o domínio? | RDAP, com WHOIS de reserva |
+| Alguém consegue enviar boleto falso em nome dela? | SPF, DKIM e DMARC |
+| O que ela deixou exposto? | Logs de certificados, DNS e dono de cada IP |
+| O site é bem cuidado? | HTTP e TLS, só no modo ativo |
+| A história que ela conta tem lastro? | Datas de quatro fontes e o CNPJ exibido no site |
+
+São 42 verificações. O [catálogo](docs/REGRAS.md) explica cada uma: por que importa, o que fazer e o que perguntar.
+
+## Uso
 
 ```bash
-# 1. Apenas domínio (auto-extrai CNPJ se o WHOIS .br for pessoa jurídica)
-./b2brecon.py empresa-alvo.com.br
+# Modo passivo: só consulta terceiros, nunca o site do fornecedor
+python3 -m b2brecon fornecedor.com.br
 
-# 2. Auditoria B2B completa (Domínio + CNPJ explícito + Perfil GitHub)
-./b2brecon.py empresa-alvo.com.br 00.000.000/0001-91 usuario_github
+# Modo ativo: também visita o site, e grava o relatório para anexar ao processo
+python3 -m b2brecon fornecedor.com.br --ativo --html relatorio.html
 
-# 3. Domínio + GitHub (sem CNPJ)
-./b2brecon.py portfolio-alvo.com.br - usuario_github
+# Com o que você já sabe, ele compara mais coisas
+python3 -m b2brecon fornecedor.com.br --cnpj 12.ABC.345/01DE-35 --desde 2009 --contrato 80000
+
+# Vários fornecedores, do maior risco para o menor
+python3 -m b2brecon --lista fornecedores.txt --pasta dossies
 ```
 
----
+`python3 -m b2brecon --ajuda` mostra todas as opções. Para ter o comando `b2brecon` no terminal, use `pipx install git+https://github.com/codigosfilosoficos/b2b-recon-br`. Para levar tudo em um arquivo só:
 
-## ⚖️ Aviso Ético e Conformidade (OPSEC & LGPD)
+```bash
+mkdir -p build && cp -r b2brecon b2brecon/__main__.py build/
+python3 -m zipapp build -o b2brecon.pyz
+python3 b2brecon.pyz --demo
+```
 
-- **100% Passivo / Não-Intrusivo:** Esta ferramenta **não** realiza varredura de portas, fuzzing de diretórios, força bruta ou exploração ativa. Todas as informações provêm de bases públicas abertas (OSINT) e negociação TLS/HTTP padrão.
-- **Finalidade:** Desenvolvida estritamente para *Due Diligence* empresarial, gestão de risco de fornecedores (GRC/TPRM), auditoria da própria superfície externa e fins educacionais em Defesa Cibernética.
+A consulta de sanções usa a API do Portal da Transparência, que exige uma [chave gratuita](https://portaldatransparencia.gov.br/api-de-dados). Defina-a em `PORTAL_TRANSPARENCIA_TOKEN`.
 
----
+### Acompanhar um fornecedor
 
-## 👤 Autor
+Guarde o JSON e compare depois. A ferramenta mostra o que piorou, o que melhorou e o que mudou, como um subdomínio novo ou outro titular no domínio:
 
-Desenvolvido por **Matheus Gagliotti** (`@codigosfilosoficos`) — Defesa Cibernética & Pesquisa em Segurança.  
-Artigos e análises em **[codigosfilosoficos.blog](https://codigosfilosoficos.blog)**.
+```bash
+python3 -m b2brecon fornecedor.com.br --json marco.json
+python3 -m b2brecon fornecedor.com.br --anterior marco.json --json abril.json --falhar-em alta
+```
+
+Com `--falhar-em`, o código de saída é 3 quando há achado naquela gravidade ou acima, o que serve para agendamento e CI. Com `--ndjson`, sai um evento por linha, pronto para um SIEM:
+
+```json
+{"timestamp":"2026-12-29T21:45:34-03:00","b2brecon":{"evento":"achado","alvo":"aurora-transportes.example","regra":"EML-03","severidade":"alta"}}
+```
+
+## Como ler o resultado
+
+- **Sem resposta não é aprovação.** Se uma fonte cai, a verificação sai como "sem resposta" e a cobertura diminui. O nível só aparece como baixo quando a empresa está ativa na Receita e a cobertura chega a 60%.
+- **Indício não é prova.** Quando a evidência só sugere, o achado vem marcado e pesa metade. O CNPJ do site pode ser diferente porque é golpe ou porque é do mesmo grupo econômico.
+- **O índice serve para ordenar.** Cada falha ocupa uma parte do que ainda falta para 100: crítica 60%, alta 25%, média 10%, baixa 2%. É uma escolha deste projeto, não uma medida científica, e fica em `b2brecon/risco.py`.
+
+## Quem fica sabendo da consulta
+
+| Quem | O que recebe | Quando |
+| --- | --- | --- |
+| Cloudflare ou Google (DNS sobre HTTPS) | Nomes consultados | Sempre |
+| Registro.br ou o registro do domínio | Domínio | Sempre |
+| crt.sh e Cert Spotter (HackerTarget de reserva) | Domínio | Sempre |
+| Wayback Machine | Endereço do site | Sempre |
+| Team Cymru | Faixa do IP, por DNS | Sempre |
+| BrasilAPI ou Minha Receita | CNPJ | Se houver CNPJ |
+| Portal da Transparência | CNPJ e a sua chave | Se houver chave |
+| GitHub | Nome da conta | Com `--github` |
+| **O próprio fornecedor** | Uma visita identificada como B2B-Recon-BR | **Só com `--ativo`** |
+
+O modo ativo abre a página inicial por HTTP e HTTPS, lê `security.txt`, conta os autores se o site for WordPress e tenta uma conexão com TLS antigo. Não varre portas, não testa senhas e não explora falhas.
+
+No modo passivo, os servidores DNS do fornecedor recebem perguntas do resolvedor público, sem o seu endereço. Algumas usam nomes sorteados, com o prefixo `b2brecon-`, para reconhecer curingas.
+
+## Decisões de projeto
+
+**Nenhuma dependência.** Uma ferramenta que avalia a cadeia de fornecedores não deveria aumentar a sua. O cliente DNS, o WHOIS e a leitura das chaves DKIM são código próprio, e nem `dig` nem `whois` precisam estar instalados.
+
+**O alvo é tratado como hostil.** Ele controla o DNS, o site e quase todos os textos do relatório:
+
+- redirecionamento para rede interna é recusado, e a conexão usa o mesmo IP que foi validado, o que evita SSRF e troca de DNS no meio do caminho;
+- sequências de escape são removidas antes de chegar ao terminal;
+- o relatório em HTML não tem JavaScript e proíbe qualquer carregamento externo;
+- respostas têm limite de tamanho e de tempo.
+
+**Dados pessoais no mínimo.** Nomes de pessoas físicas aparecem só com as iniciais, a não ser que você use `--mostrar-pessoais`. CPF nunca é guardado, e os arquivos são gravados com leitura só para você.
+
+**CNPJ com letras.** A Receita emite CNPJ alfanumérico desde julho de 2026. A validação aceita os dois formatos.
+
+A [arquitetura](docs/ARQUITETURA.md) mostra como as partes se encaixam.
+
+## Limites
+
+- A base aberta da Receita é atualizada uma vez por mês. Confirme a situação no comprovante oficial antes de assinar.
+- Subdomínio que nunca teve certificado público não aparece. Um certificado curinga, como `*.empresa.com.br`, também esconde os nomes.
+- Com um curinga no DNS, até nome apagado responde. Nesse caso o relatório mostra o curinga no lugar dos nomes.
+- Não encontrar DKIM não prova que falta: o seletor pode ter outro nome.
+- Só a página inicial é lida. O CNPJ pode estar em outra.
+- Não consulta processos, protestos nem dívidas.
+- As APIs usadas são gratuitas e às vezes ficam fora do ar ou limitam as consultas.
+
+## Uso responsável
+
+Feito para avaliar fornecedores, cuidar da própria superfície externa e estudar. Tenha uma finalidade legítima para tratar os dados, como pede a LGPD, e trate o resultado como ponto de partida para conversar com o fornecedor, não como acusação.
+
+## Desenvolvimento
+
+Os testes não usam a internet e também não têm dependências:
+
+```bash
+python3 -m unittest
+```
+
+Mudou uma regra? Atualize o catálogo com `python3 -m b2brecon --regras > docs/REGRAS.md`. Um teste avisa se ele ficar para trás.
+
+## English summary
+
+B2B-Recon-BR builds a vendor risk dossier for Brazilian companies from public sources, using only the Python standard library. It cross-checks the federal company registry, domain registration (RDAP), email authentication, certificate transparency logs and the vendor's website, then reports 42 checks with evidence, confidence and questions to ask the vendor. It is passive by default: the vendor is contacted only with `--ativo`. Failed sources lower the coverage score and never count as a pass. Output formats are terminal, HTML, Markdown, JSON and NDJSON for SIEM. Try it offline with `python3 -m b2brecon --demo`. The interface and reports are in Portuguese.
+
+## Licença
+
+[MIT](LICENSE). O arquivo `b2brecon/_sufixos.py` vem da [Public Suffix List](https://publicsuffix.org) e continua sob a [MPL 2.0](LICENSES/MPL-2.0.txt).
+
+Feito por [Matheus Gagliotti](https://codigosfilosoficos.blog).
