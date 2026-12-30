@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 5.1.1 (30/12/2026)
+
+- Nomes que só respondem por um curinga não entram mais na contagem dos ambientes de teste.
+- Até 1.000 subdomínios são analisados. Antes eram 300.
+
 ## 5.1.0 (30/12/2026)
 
 Correções feitas depois da primeira execução contra as fontes reais.

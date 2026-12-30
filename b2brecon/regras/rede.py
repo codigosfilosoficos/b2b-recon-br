@@ -194,13 +194,21 @@ def _por_papel(caso: Caso, papel: str, descricao: str) -> Resultado:
 
 
 def _resumir(grupos: dict[str, list[Subdominio]]) -> list[str]:
-    """Um item por ambiente, do maior para o menor: `hml.empresa.com.br (12 nomes)`."""
+    """Um item por ambiente, do maior para o menor: `hml.empresa.com.br (12 nomes e curinga)`.
+
+    Os nomes que só respondem pelo curinga ficam fora da conta, porque podem não existir.
+    """
     itens = []
     for raiz, registros in grupos.items():
-        nomes = sum(len(s.cobre) or 1 for s in registros)
-        rotulo = raiz if len(registros) > 1 else registros[0].nome
-        itens.append((-nomes, f"{rotulo} ({nomes} nomes)" if nomes > 1 else rotulo))
-    return [texto for _, texto in sorted(itens)]
+        rotulo = registros[0].nome
+        if len(registros) > 1:
+            proprios = sum(not s.cobre for s in registros)
+            partes = ["1 nome" if proprios == 1 else f"{proprios} nomes"] if proprios else []
+            if proprios < len(registros):
+                partes.append("curinga")
+            rotulo = f"{raiz} ({' e '.join(partes)})"
+        itens.append((-len(registros), rotulo))
+    return [rotulo for _, rotulo in sorted(itens)]
 
 
 @regra(

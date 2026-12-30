@@ -387,18 +387,33 @@ class Regras(unittest.TestCase):
             self.conferir(regra, proprios + comuns)
 
     def test_nomes_do_mesmo_ambiente_viram_uma_contagem(self):
-        superficie = subs(
-            sub("qa", "teste"),
-            sub("*.dev", "teste", cobre=["a.dev", "b.dev"]),
-            sub("a.hml.sis", "teste"),
-            sub("b.hml.sis", "teste"),
-            sub("*.x.hml.sis", "teste", cobre=["c.x.hml.sis", "d.x.hml.sis"]),
-        )
-        self.assertEqual(
-            verificar("DNS-06", Fatos(superficie=superficie)).evidencia,
-            "Nomes de ambiente de teste ativos no DNS: hml.sis.empresa.com.br (4 nomes), "
-            "*.dev.empresa.com.br (2 nomes) e qa.empresa.com.br.",
-        )
+        def curinga(nome):
+            return sub(f"*.{nome}", "teste", cobre=[f"a.{nome}", f"b.{nome}"])
+
+        # O que só responde pelo curinga pode não existir, então não entra na conta.
+        casos = {
+            "qa": [sub("qa", "teste")],
+            "*.dev": [curinga("dev")],
+            "hml (2 nomes)": [sub("c.hml", "teste"), sub("d.hml", "teste")],
+            "hml (1 nome e curinga)": [curinga("hml"), sub("c.hml", "teste")],
+            "hml (2 nomes e curinga)": [
+                curinga("hml"), sub("c.hml", "teste"), sub("d.hml", "teste"),
+            ],
+            "hml (curinga)": [curinga("hml"), curinga("x.hml")],
+        }  # fmt: skip
+        for esperado, ativos in casos.items():
+            with self.subTest(esperado):
+                evidencia = verificar("DNS-06", Fatos(superficie=subs(*ativos))).evidencia
+                nome, _, conta = esperado.partition(" ")
+                completo = f"{nome}.empresa.com.br {conta}".strip()
+                self.assertEqual(
+                    evidencia, f"Nomes de ambiente de teste ativos no DNS: {completo}."
+                )
+
+    def test_ambiente_maior_aparece_primeiro(self):
+        ativos = [sub("dev", "teste"), *(sub(f"{n}.qa", "teste") for n in "xyz")]
+        evidencia = verificar("DNS-06", Fatos(superficie=subs(*ativos))).evidencia
+        self.assertIn("qa.empresa.com.br (3 nomes) e dev.empresa.com.br.", evidencia)
 
     def test_lista_parcial_aparece_na_evidencia(self):
         for parcial in (True, False):

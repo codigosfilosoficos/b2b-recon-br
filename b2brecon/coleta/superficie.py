@@ -17,7 +17,7 @@ from b2brecon.modelo import Subdominio, Superficie
 from b2brecon.rede import ErroFonte
 
 # Resolver milhares de nomes seria lento e grosseiro com os servidores DNS.
-MAX_RESOLVIDOS = 300
+MAX_RESOLVIDOS = 1000
 # O Cert Spotter entrega a lista em páginas e limita as consultas por hora.
 MAX_PAGINAS = 5
 
