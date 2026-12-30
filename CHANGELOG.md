@@ -1,5 +1,21 @@
 # Histórico de versões
 
+## 5.2.0 (30/12/2026)
+
+### Novo
+
+- O CNPJ sozinho também serve como alvo. A ferramenta consulta o cadastro, procura o site e só aceita o domínio com prova de que é da empresa.
+- As sanções do CEIS e do CNEP não exigem mais chave: vêm da cópia mensal do OpenCNPJ. Com a chave, a consulta continua no Portal da Transparência.
+- O resumo de `--lista` mostra o CNPJ ao lado do site.
+
+### Mudou
+
+- O JSON não traz mais `dominio_email`, que vinha sempre vazio, nem `consulta_sancoes`.
+
+### Corrigido
+
+- A comparação apontava fornecedores do fornecedor removidos quando só a consulta de e-mail tinha falhado.
+
 ## 5.1.1 (30/12/2026)
 
 - Nomes que só respondem por um curinga não entram mais na contagem dos ambientes de teste.

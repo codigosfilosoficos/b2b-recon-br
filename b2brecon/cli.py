@@ -33,7 +33,8 @@ exemplos:
   b2brecon --demo                                   roda sem internet, com dados fictícios
   b2brecon fornecedor.com.br                        modo passivo, só fontes de terceiros
   b2brecon fornecedor.com.br --ativo --html r.html  visita o site e gera o relatório
-  b2brecon fornecedor.com.br --cnpj 12.345.678/0001-95 --desde 2009 --contrato 80000
+  b2brecon 12.ABC.345/01DE-35                       só o CNPJ: ele mesmo procura o site
+  b2brecon fornecedor.com.br --cnpj 12.ABC.345/01DE-35 --desde 2009 --contrato 80000
   b2brecon --lista fornecedores.txt --pasta dossies
   b2brecon fornecedor.com.br --anterior ontem.json --falhar-em alta
 
@@ -56,8 +57,8 @@ def criar_analisador() -> argparse.ArgumentParser:
         add_help=False,
     )
     g = p.add_argument_group("fornecedor")
-    g.add_argument("alvo", nargs="?", help="domínio ou endereço do site")
-    g.add_argument("--lista", metavar="ARQ", help="um alvo por linha: domínio[,cnpj]")
+    g.add_argument("alvo", nargs="?", help="site ou CNPJ do fornecedor")
+    g.add_argument("--lista", metavar="ARQ", help="um por linha: site, CNPJ ou site,CNPJ")
     g.add_argument("--demo", action="store_true", help="usa um fornecedor fictício, sem rede")
 
     g = p.add_argument_group("o que você já sabe")
@@ -116,7 +117,7 @@ def _valor(texto: str) -> float:
 
 @dataclass
 class Alvo:
-    host: str
+    host: str  # vazio quando só há o CNPJ
     cnpj: str | None
 
 
@@ -125,14 +126,27 @@ class ErroDeUso(Exception):
 
 
 def ler_alvo(texto: str, numero: str | None) -> Alvo:
+    informado = ler_cnpj(numero) if numero else None
+    if cnpj.parece(texto):
+        alvo = Alvo("", ler_cnpj(texto))
+        if informado not in (None, alvo.cnpj):
+            raise ErroDeUso("o alvo e --cnpj são CNPJs diferentes")
+        return alvo
     try:
         host = dominio.normalizar(texto)
         dominio.registravel(host)
     except dominio.AlvoInvalido as erro:
         raise ErroDeUso(str(erro)) from None
-    if numero and not cnpj.valido(numero):
-        raise ErroDeUso(f"CNPJ inválido: {numero[:30]}. Os dígitos verificadores não conferem.")
-    return Alvo(host, cnpj.normalizar(numero) if numero else None)
+    return Alvo(host, informado)
+
+
+def ler_cnpj(texto: str) -> str:
+    if cnpj.valido(texto):
+        return cnpj.normalizar(texto)
+    motivo = "Os dígitos verificadores não conferem."
+    if len(cnpj.normalizar(texto)) != 14:
+        motivo = "São 14 caracteres, e planilhas costumam apagar o zero do começo."
+    raise ErroDeUso(f"CNPJ inválido: {texto[:30]}. {motivo}")
 
 
 def ler_lista(caminho: str) -> list[Alvo]:
@@ -149,7 +163,7 @@ def ler_lista(caminho: str) -> list[Alvo]:
             alvo = ler_alvo(campos[0], campos[1] if len(campos) > 1 else None)
         except ErroDeUso as erro:
             raise ErroDeUso(f"linha {n} de {caminho}: {erro}") from None
-        alvos.setdefault(alvo.host, alvo)
+        alvos.setdefault(alvo.host or alvo.cnpj or "", alvo)
     if not alvos:
         raise ErroDeUso(f"{caminho} não tem nenhum alvo")
     return list(alvos.values())
@@ -169,16 +183,14 @@ def _servidores_dns(texto: str | None) -> tuple[str, ...]:
 def montar_meios(opcoes: argparse.Namespace, alvo: Alvo, agora: datetime) -> Meios:
     fontes = ClienteFontes(opcoes.tempo)
     resolvedor = Resolvedor(fontes, _servidores_dns(opcoes.dns), min(opcoes.tempo, 6))
-    token = os.environ.get("PORTAL_TRANSPARENCIA_TOKEN", "").strip()
     contexto = Contexto(
-        alvo=alvo.host,
-        dominio=dominio.registravel(alvo.host),
+        alvo=alvo.host or cnpj.formatar(alvo.cnpj or ""),
+        dominio=dominio.registravel(alvo.host) if alvo.host else "",
         ativo=opcoes.ativo,
-        plataforma=dominio.plataforma(alvo.host),
+        plataforma=dominio.plataforma(alvo.host) if alvo.host else None,
         cnpj=alvo.cnpj,
         fundacao=opcoes.desde,
         contrato=opcoes.contrato,
-        consulta_sancoes=bool(token),
     )
     return Meios(
         contexto=contexto,
@@ -188,7 +200,7 @@ def montar_meios(opcoes: argparse.Namespace, alvo: Alvo, agora: datetime) -> Mei
         whois=ClienteWhois(opcoes.tempo),
         agora=agora,
         mostrar_pessoais=opcoes.mostrar_pessoais,
-        token_transparencia=token,
+        token_transparencia=os.environ.get("PORTAL_TRANSPARENCIA_TOKEN", "").strip(),
         usuario_github=opcoes.github or "",
     )
 
@@ -210,7 +222,8 @@ def _saidas(opcoes: argparse.Namespace, dossie: Dossie) -> dict[str, str]:
     saidas = {f: getattr(opcoes, f) for f in ("html", "md", "json", "ndjson")}
     if opcoes.pasta:
         carimbo = datetime.fromisoformat(dossie.gerado_em).strftime("%Y%m%d-%H%M%S")
-        base = Path(opcoes.pasta) / f"{dossie.contexto.alvo}_{carimbo}"
+        nome = dossie.contexto.alvo.replace("/", "-")  # a barra do CNPJ criaria uma pasta
+        base = Path(opcoes.pasta) / f"{nome}_{carimbo}"
         for formato in saidas:
             saidas[formato] = saidas[formato] or f"{base}.{formato}"
     return {f: caminho for f, caminho in saidas.items() if caminho}
@@ -265,11 +278,17 @@ def _sem_fontes(dossie: Dossie) -> bool:
 
 def _resumo(dossies: list[Dossie]) -> str:
     """Tabela dos alvos de --lista, do maior risco para o menor."""
+
+    def nome(d: Dossie) -> str:
+        c = d.contexto
+        # Quem mandou uma lista de CNPJs precisa achar cada um depois que o site aparece.
+        return f"{c.alvo} ({cnpj.formatar(c.cnpj)})" if c.dominio and c.cnpj else c.alvo
+
     ordenados = sorted(dossies, key=lambda d: -d.indice)
-    largura = max(len(d.contexto.alvo) for d in ordenados)
+    largura = max(len(nome(d)) for d in ordenados)
     linhas = [f"\n{'Fornecedor'.ljust(largura)}  {'Risco'.ljust(12)}  Índice  Cobertura"]
     linhas += [
-        f"{d.contexto.alvo.ljust(largura)}  {d.risco.ljust(12)}  {d.indice:>6}  {d.cobertura:>8}%"
+        f"{nome(d).ljust(largura)}  {d.risco.ljust(12)}  {d.indice:>6}  {d.cobertura:>8}%"
         for d in ordenados
     ]
     return "\n".join(linhas) + "\n"
@@ -281,6 +300,8 @@ def executar(opcoes: argparse.Namespace) -> int:
 
         sys.stdout.write(renderizar(CATALOGO))
         return SAIU_BEM
+    if not (opcoes.alvo or opcoes.lista or opcoes.demo):
+        opcoes.alvo = opcoes.cnpj
     if sum(map(bool, (opcoes.alvo, opcoes.lista, opcoes.demo))) != 1:
         raise ErroDeUso("informe um alvo, --lista ou --demo")
     if opcoes.lista and (opcoes.cnpj or opcoes.anterior or opcoes.github):

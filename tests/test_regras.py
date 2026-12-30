@@ -28,6 +28,7 @@ from b2brecon.modelo import (
     Web,
 )
 from b2brecon.regras import CATALOGO, avaliar
+from b2brecon.regras.base import SEM_SITE
 from tests.apoio import AGORA, CNPJ_A, CNPJ_B
 
 INFO, BAIXA, MEDIA, ALTA, CRITICA = Severidade
@@ -46,7 +47,7 @@ def empresa(**x):
         "situacao_desde": "2015-01-01", "situacao_motivo": "", "situacao_especial": "",
         "abertura": "2015-01-01", "capital": 100_000.0, "porte": "", "natureza": "",
         "atividade": "", "municipio": "", "uf": "", "mei": False, "matriz": True,
-        "dominio_email": None, "socios": [],
+        "socios": [],
     }  # fmt: skip
     return Empresa(**{**base, **x})
 
@@ -229,16 +230,14 @@ class Regras(unittest.TestCase):
                 (MEDIA, {"empresa": empresa(natureza_codigo=3999, capital=500.0)}, contrato),
             ],
         )
-        consulta = {"consulta_sancoes": True}
         self.conferir(
             "EMP-06",
             [
-                (CRITICA, {"sancoes": [Sancao("CEIS", "x", "y", "2024-01-01", None)]}, consulta),
-                (CRITICA, {"sancoes": [Sancao("CNEP", "", "", None, "2026-12-29")]}, consulta),
-                (BAIXA, {"sancoes": [Sancao("CEIS", "x", "y", None, "2020-01-01")]}, consulta),
-                (OK, {"sancoes": []}, consulta),
-                (DUVIDA, {}, consulta),
-                (PULADA, {}),
+                (CRITICA, {"sancoes": [Sancao("CEIS", "x", "y", "2024-01-01", None)]}),
+                (CRITICA, {"sancoes": [Sancao("CNEP", "", "", None, "2026-12-29")]}),
+                (BAIXA, {"sancoes": [Sancao("CEIS", "x", "y", None, "2020-01-01")]}),
+                (OK, {"sancoes": []}),
+                (DUVIDA, {}),
             ],
         )
 
@@ -581,6 +580,16 @@ class Regras(unittest.TestCase):
             if v.situacao in (Situacao.OK, Situacao.FALHA)
         ]
         self.assertEqual(conclusivas, ["DOM-07"])  # "tem domínio próprio" vem do nome
+
+    def test_so_com_o_cnpj_o_resto_fica_sem_resposta(self):
+        fatos = Fatos(empresa=empresa(), sancoes=[], cnpj_consultado=CNPJ_A)
+        contexto = Contexto("12.ABC.345/01DE-35", "", ativo=True, cnpj=CNPJ_A, fundacao=2015)
+        verificacoes = avaliar(fatos, contexto, AGORA)
+        respondidas = [v.id for v in verificacoes if v.situacao is Situacao.OK]
+        self.assertEqual(respondidas, ["EMP-01", "EMP-02", "EMP-03", "EMP-06", "COR-02"])
+        sem_site = {v.id for v in verificacoes if v.evidencia == SEM_SITE}
+        self.assertTrue({"DOM-07", "EML-01", "DNS-01", "WEB-01", "EMP-07", "COR-03"} <= sem_site)
+        self.assertEqual(risco.nivel(verificacoes), "inconclusivo")
 
 
 def verificacao(situacao, severidade=INFO, indicio=False, regra="X"):

@@ -9,6 +9,7 @@ from b2brecon.regras.base import (
     CRUZAMENTO,
     INFO,
     MEDIA,
+    SEM_SITE,
     Caso,
     Resultado,
     falha,
@@ -108,6 +109,8 @@ def _fundacao(caso: Caso) -> Resultado:
 )
 def _mesma_epoca(caso: Caso) -> Resultado:
     fatos = caso.fatos
+    if not caso.contexto.dominio:
+        return inconclusiva(SEM_SITE)
     if caso.contexto.plataforma:
         return nao_se_aplica("O fornecedor não tem domínio próprio.")
     criado = caso.dias(fatos.registro.criado) if fatos.registro else None

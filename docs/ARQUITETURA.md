@@ -37,6 +37,18 @@ Na versão 4.0, qualquer erro ao consultar o WordPress aparecia como "protegida"
 
 O teste `test_sem_nenhum_fato_nada_e_aprovado_nem_reprovado` protege essa ideia.
 
+## Do CNPJ ao site
+
+Com o domínio na mão, achar a empresa é direto: o registro.br publica o CNPJ do titular. O contrário não existe. Nenhuma das fontes usadas lista os domínios de um CNPJ, então `coleta/procura.py` trabalha com hipótese e prova:
+
+1. Junta candidatos: o domínio do e-mail que a empresa declarou à Receita e nomes parecidos com o dela.
+2. Descarta pelo DNS os que não existem, porque o registro.br limita as consultas.
+3. Só aceita com prova: o titular no registro.br tem o mesmo CNPJ. Para o domínio do e-mail, também vale a página mostrar o CNPJ.
+
+O e-mail sozinho não basta, porque muitas vezes é o do contador. A página sozinha também não, porque um site falso copia o nome e o CNPJ de propósito.
+
+Sem prova, só o cadastro é avaliado, e as outras verificações saem como "sem resposta".
+
 ## Dois clientes HTTP
 
 `ClienteFontes` fala com APIs conhecidas. Só aceita HTTPS, repete a consulta em erro passageiro e respeita `Retry-After`.

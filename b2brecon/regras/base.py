@@ -26,6 +26,8 @@ REDE = "DNS e superfície"
 SITE = "Site"
 CRUZAMENTO = "Cruzamentos"
 
+SEM_SITE = "Falta o site da empresa para verificar domínio, e-mail e DNS."
+
 
 @dataclass(frozen=True)
 class Resultado:
@@ -123,7 +125,10 @@ def avaliar(fatos: Fatos, contexto: Contexto, agora: datetime) -> list[Verificac
     caso = Caso(fatos, contexto, agora)
     saida = []
     for r in CATALOGO:
-        resultado = r.avaliar(caso)
+        if contexto.dominio or r.area in (EMPRESA, CRUZAMENTO):
+            resultado = r.avaliar(caso)
+        else:
+            resultado = inconclusiva(SEM_SITE)
         saida.append(
             Verificacao(
                 id=r.id,

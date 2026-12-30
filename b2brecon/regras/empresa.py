@@ -12,6 +12,7 @@ from b2brecon.regras.base import (
     EMPRESA,
     INFO,
     MEDIA,
+    SEM_SITE,
     Caso,
     Resultado,
     falha,
@@ -188,12 +189,10 @@ def _capital(caso: Caso) -> Resultado:
     referencia="Lei 12.846/2013; Lei 14.133/2021",
 )
 def _sancoes(caso: Caso) -> Resultado:
-    if not caso.contexto.consulta_sancoes:
-        return pulada("Defina PORTAL_TRANSPARENCIA_TOKEN para consultar CEIS e CNEP.")
     sancoes = caso.fatos.sancoes
     if sancoes is None:
         consultado = caso.fatos.cnpj_consultado
-        return inconclusiva("O Portal da Transparência falhou." if consultado else _SEM_CNPJ)
+        return inconclusiva("A consulta de sanções falhou." if consultado else _SEM_CNPJ)
     hoje = caso.agora.date().isoformat()
     vigentes = [s for s in sancoes if s.fim is None or s.fim >= hoje]
     if vigentes:
@@ -208,12 +207,14 @@ def _sancoes(caso: Caso) -> Resultado:
             for s in sorted(sancoes, key=lambda s: s.fim or "", reverse=True)
         ]
         return falha(BAIXA, f"Sanção já encerrada: {enumerar(lista, 3)}.")
-    return ok("Nada consta no CEIS nem no CNEP.")
+    return ok("Nada consta no CEIS nem no CNEP para este CNPJ.")
 
 
 def site_nao_lido(caso: Caso) -> Resultado:
     """Por que não se sabe o que a página inicial mostra."""
     historico = caso.fatos.historico
+    if not caso.contexto.dominio:
+        return inconclusiva(SEM_SITE)
     if caso.contexto.ativo:
         return inconclusiva(
             "Não foi possível ler o texto da página inicial. Ela pode depender de JavaScript."

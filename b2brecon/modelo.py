@@ -83,7 +83,6 @@ class Empresa:
     uf: str
     mei: bool
     matriz: bool
-    dominio_email: str | None
     natureza_codigo: int | None = None
     socios: list[Socio] = field(default_factory=list)
 
@@ -264,14 +263,13 @@ class Fatos:
 class Contexto:
     """O que quem investiga informou na linha de comando."""
 
-    alvo: str
-    dominio: str
+    alvo: str  # o site ou, quando só há o CNPJ, o CNPJ formatado
+    dominio: str  # vazio quando só há o CNPJ
     ativo: bool = False
     plataforma: str | None = None
     cnpj: str | None = None
     fundacao: int | None = None
     contrato: float | None = None
-    consulta_sancoes: bool = False
 
 
 @dataclass

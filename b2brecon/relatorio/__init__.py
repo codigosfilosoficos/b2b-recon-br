@@ -59,10 +59,13 @@ def ressalva(dossie: Dossie) -> str:
             avisos.append("A Receita não confirmou o CNPJ, então a empresa não foi avaliada.")
         else:
             avisos.append("Falta saber qual é a empresa. Informe o CNPJ com --cnpj.")
-    if dossie.cobertura < COBERTURA_MINIMA:
+    if not dossie.contexto.dominio:
+        avisos.append("O site da empresa não foi achado: domínio, e-mail e DNS ficaram de fora.")
+        avisos.append("Se souber o endereço, informe junto com --cnpj.")
+    elif dossie.cobertura < COBERTURA_MINIMA:
         avisos.append(f"Só {dossie.cobertura}% das verificações tiveram resposta.")
-        if any(f.situacao == "erro" for f in dossie.fontes):
-            avisos.append("Algumas fontes falharam: rode de novo antes de concluir.")
+    if dossie.cobertura < COBERTURA_MINIMA and any(f.situacao == "erro" for f in dossie.fontes):
+        avisos.append("Algumas fontes falharam: rode de novo antes de concluir.")
     return " ".join(avisos)
 
 
@@ -159,5 +162,9 @@ def pendencias(dossie: Dossie) -> list[tuple[str, list[tuple[str, str]]]]:
         for v in dossie.com_situacao(situacao):
             grupos.setdefault(v.evidencia, []).append(v.titulo)
         if grupos:
-            secoes.append((titulo, [(m, enumerar(afetadas, 20)) for m, afetadas in grupos.items()]))
+            secoes.append((titulo, [(m, _afetadas(titulos)) for m, titulos in grupos.items()]))
     return secoes
+
+
+def _afetadas(titulos: list[str]) -> str:
+    return enumerar(titulos, 20) if len(titulos) <= 20 else f"{len(titulos)} verificações"

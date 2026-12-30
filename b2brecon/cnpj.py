@@ -16,6 +16,9 @@ _COM_PONTUACAO = re.compile(
     r"([0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2})"
     r"(?![0-9A-Za-z])"
 )
+_DIGITADO = re.compile(
+    r"[0-9]+|[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}/?[0-9A-Z]{4}-?[0-9]{2}", re.IGNORECASE
+)
 # Sem pontuação, só aceita os 14 dígitos quando a palavra "CNPJ" está por perto.
 _SEM_PONTUACAO = re.compile(r"CNPJ[^0-9A-Za-z]{0,12}([0-9]{14})(?![0-9])", re.IGNORECASE)
 
@@ -43,6 +46,11 @@ def valido(texto: str) -> bool:
     if not _FORMATO.fullmatch(cnpj) or len(set(cnpj)) == 1:
         return False
     return cnpj[12:] == digitos_verificadores(cnpj[:12])
+
+
+def parece(texto: str) -> bool:
+    """Diz se quem digitou quis escrever um CNPJ, mesmo que ele esteja errado."""
+    return bool(_DIGITADO.fullmatch(texto.strip()))
 
 
 def formatar(texto: str) -> str:

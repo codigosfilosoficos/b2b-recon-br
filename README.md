@@ -37,6 +37,9 @@ São 42 verificações. O [catálogo](docs/REGRAS.md) explica cada uma: por que 
 # Modo passivo: só consulta terceiros, nunca o site do fornecedor
 python3 -m b2brecon fornecedor.com.br
 
+# Só com o CNPJ: ele procura o site e só aceita com prova de que é da empresa
+python3 -m b2brecon 12.ABC.345/01DE-35
+
 # Modo ativo: também visita o site, e grava o relatório para anexar ao processo
 python3 -m b2brecon fornecedor.com.br --ativo --html relatorio.html
 
@@ -47,6 +50,8 @@ python3 -m b2brecon fornecedor.com.br --cnpj 12.ABC.345/01DE-35 --desde 2009 --c
 python3 -m b2brecon --lista fornecedores.txt --pasta dossies
 ```
 
+Na lista, cada linha tem o site, o CNPJ ou os dois separados por vírgula.
+
 `python3 -m b2brecon --ajuda` mostra todas as opções. Para ter o comando `b2brecon` no terminal, use `pipx install git+https://github.com/codigosfilosoficos/b2b-recon-br`. Para levar tudo em um arquivo só:
 
 ```bash
@@ -55,7 +60,7 @@ python3 -m zipapp build -o b2brecon.pyz
 python3 b2brecon.pyz --demo
 ```
 
-A consulta de sanções usa a API do Portal da Transparência, que exige uma [chave gratuita](https://portaldatransparencia.gov.br/api-de-dados). Defina-a em `PORTAL_TRANSPARENCIA_TOKEN`.
+As sanções do CEIS e do CNEP vêm da cópia mensal do [OpenCNPJ](https://opencnpj.org). Para consultar direto no Portal da Transparência, defina uma [chave gratuita](https://portaldatransparencia.gov.br/api-de-dados) em `PORTAL_TRANSPARENCIA_TOKEN`.
 
 ### Acompanhar um fornecedor
 
@@ -88,11 +93,14 @@ Com `--falhar-em`, o código de saída é 3 quando há achado naquela gravidade 
 | Wayback Machine | Endereço do site | Sempre |
 | Team Cymru | Faixa do IP, por DNS | Sempre |
 | BrasilAPI ou Minha Receita | CNPJ | Se houver CNPJ |
+| OpenCNPJ | CNPJ | Se houver CNPJ |
 | Portal da Transparência | CNPJ e a sua chave | Se houver chave |
 | GitHub | Nome da conta | Com `--github` |
 | **O próprio fornecedor** | Uma visita identificada como B2B-Recon-BR | **Só com `--ativo`** |
 
 O modo ativo abre a página inicial por HTTP e HTTPS, lê `security.txt`, conta os autores se o site for WordPress e tenta uma conexão com TLS antigo. Não varre portas, não testa senhas e não explora falhas.
+
+Quando você informa só o CNPJ, o DNS e o Registro.br também recebem os nomes que a busca do site testa.
 
 No modo passivo, os servidores DNS do fornecedor recebem perguntas do resolvedor público, sem o seu endereço. Algumas usam nomes sorteados, com o prefixo `b2brecon-`, para reconhecer curingas.
 
@@ -116,6 +124,7 @@ A [arquitetura](docs/ARQUITETURA.md) mostra como as partes se encaixam.
 ## Limites
 
 - A base aberta da Receita é atualizada uma vez por mês. Confirme a situação no comprovante oficial antes de assinar.
+- Só com o CNPJ, a busca pode não achar o site, por exemplo quando o domínio está no nome de um sócio. Nesse caso só o cadastro é avaliado, e o nível nunca sai baixo.
 - Subdomínio que nunca teve certificado público não aparece. Um certificado curinga, como `*.empresa.com.br`, também esconde os nomes.
 - Com um curinga no DNS, até nome apagado responde. Nesse caso o relatório mostra o curinga no lugar dos nomes.
 - Não encontrar DKIM não prova que falta: o seletor pode ter outro nome.
@@ -139,7 +148,7 @@ Mudou uma regra? Atualize o catálogo com `python3 -m b2brecon --regras > docs/R
 
 ## English summary
 
-B2B-Recon-BR builds a vendor risk dossier for Brazilian companies from public sources, using only the Python standard library. It cross-checks the federal company registry, domain registration (RDAP), email authentication, certificate transparency logs and the vendor's website, then reports 42 checks with evidence, confidence and questions to ask the vendor. It is passive by default: the vendor is contacted only with `--ativo`. Failed sources lower the coverage score and never count as a pass. Output formats are terminal, HTML, Markdown, JSON and NDJSON for SIEM. Try it offline with `python3 -m b2brecon --demo`. The interface and reports are in Portuguese.
+B2B-Recon-BR builds a vendor risk dossier for Brazilian companies from public sources, using only the Python standard library. Give it a website or just a CNPJ, the company tax ID. It cross-checks the federal company registry, domain registration (RDAP), email authentication, certificate transparency logs and the vendor's website, then reports 42 checks with evidence, confidence and questions to ask the vendor. It is passive by default: the vendor is contacted only with `--ativo`. Failed sources lower the coverage score and never count as a pass. Output formats are terminal, HTML, Markdown, JSON and NDJSON for SIEM. Try it offline with `python3 -m b2brecon --demo`. The interface and reports are in Portuguese.
 
 ## Licença
 

@@ -17,6 +17,7 @@ _ESPELHOS = (
     "https://minhareceita.org/{}",
 )
 _TRANSPARENCIA = "https://api.portaldatransparencia.gov.br/api-de-dados/{}"
+_COPIA = "https://api.opencnpj.org/{}?datasets=ceis,cnep"
 
 
 def coletar(meios: Meios, cnpj: str) -> Empresa:
@@ -65,7 +66,6 @@ def interpretar(dados: dict[str, Any], cnpj: str, mostrar_pessoais: bool = False
             )
         )
 
-    email = texto("email").lower()
     return Empresa(
         cnpj=cnpj,
         razao_social=texto("razao_social"),
@@ -83,14 +83,44 @@ def interpretar(dados: dict[str, Any], cnpj: str, mostrar_pessoais: bool = False
         uf=texto("uf"),
         mei=dados.get("opcao_pelo_mei") is True,
         matriz=dados.get("identificador_matriz_filial") != 2,
-        dominio_email=email.rsplit("@", 1)[1] if "@" in email else None,
         natureza_codigo=int(codigo) if re.fullmatch(r"\d{4}", codigo) else None,
         socios=socios,
     )
 
 
-def coletar_sancoes(meios: Meios, cnpj: str) -> list[Sancao]:
-    """Consulta CEIS (inidôneas e suspensas) e CNEP (Lei Anticorrupção)."""
+def coletar_sancoes(meios: Meios, cnpj: str) -> tuple[list[Sancao], str]:
+    """Consulta CEIS (inidôneas e suspensas) e CNEP (Lei Anticorrupção), e diz onde.
+
+    O Portal da Transparência exige chave. Sem ela, serve a cópia mensal do OpenCNPJ.
+    """
+    motivo = ""
+    if meios.token_transparencia:
+        try:
+            return _sancoes_do_portal(meios, cnpj), "Portal da Transparência"
+        except ErroFonte as erro:
+            motivo = f" (Portal da Transparência: {erro})"
+    return _sancoes_da_copia(meios, cnpj), f"cópia mensal do OpenCNPJ{motivo}"
+
+
+def _sancoes_da_copia(meios: Meios, cnpj: str) -> list[Sancao]:
+    dados = meios.fontes.json(_COPIA.format(cnpj))
+    # Quem não tem sanção vem com null. Chave ausente é outra coisa: a lista não foi lida.
+    if not isinstance(dados, dict) or not {"ceis", "cnep"} <= dados.keys():
+        raise ErroFonte("resposta inesperada do OpenCNPJ")
+    return [
+        Sancao(
+            cadastro=cadastro.upper(),
+            tipo=limpar(r.get("categoria"), 160),
+            orgao=limpar(r.get("orgao_sancionador"), 160),
+            inicio=ler_data(r.get("data_inicio")),
+            fim=ler_data(r.get("data_final")),
+        )
+        for cadastro in ("ceis", "cnep")
+        for r in (dados[cadastro] or {}).get("sancoes") or []
+    ]
+
+
+def _sancoes_do_portal(meios: Meios, cnpj: str) -> list[Sancao]:
     cabecalhos = {"Accept": "application/json", "chave-api-dados": meios.token_transparencia}
     sancoes: list[Sancao] = []
     for cadastro in ("ceis", "cnep"):
@@ -99,10 +129,10 @@ def coletar_sancoes(meios: Meios, cnpj: str) -> list[Sancao]:
             registros = meios.fontes.json(url, cabecalhos=cabecalhos)
         except ErroFonte as erro:
             if "HTTP 401" in str(erro) or "HTTP 403" in str(erro):
-                raise ErroFonte("chave do Portal da Transparência recusada") from None
+                raise ErroFonte("chave recusada") from None
             raise
         if not isinstance(registros, list):
-            raise ErroFonte("resposta inesperada do Portal da Transparência")
+            raise ErroFonte("resposta inesperada")
         for r in registros:
             # Se a API ignorar o filtro, ela devolve a lista geral. Acusar a empresa
             # errada seria grave, então cada registro precisa trazer o CNPJ consultado.

@@ -103,6 +103,7 @@ _FONTES: dict[str, Any] = {
     "https://data.iana.org/rdap/dns.json": {"services": [[["example"], ["https://rdap.example/"]]]},
     f"https://rdap.example/domain/{DOMINIO}": _RDAP,
     f"https://brasilapi.com.br/api/cnpj/v1/{CNPJ_CONTRATO}": _RECEITA,
+    f"https://api.opencnpj.org/{CNPJ_CONTRATO}?datasets=ceis,cnep": {"ceis": None, "cnep": None},
     f"https://crt.sh/?q=%25.{DOMINIO}&output=json": _CERTIFICADOS,
 }
 

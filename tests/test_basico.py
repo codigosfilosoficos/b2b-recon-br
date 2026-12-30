@@ -34,6 +34,15 @@ class CNPJ(unittest.TestCase):
         )
         self.assertEqual(cnpj.extrair(rodape), ["11222333000181", "12ABC34501DE35"])
 
+    def test_reconhece_o_que_foi_digitado_como_cnpj(self):
+        for texto_ in ("12.ABC.345/01DE-35", " 12abc34501de35 ", "65.763.393/0001-3", "191"):
+            esperado = texto_ != "65.763.393/0001-3"
+            with self.subTest(texto_):
+                self.assertEqual(cnpj.parece(texto_), esperado)
+        for alvo in ("empresa.com.br", "https://99.com.br/", "10.0.0.1", "3m.com.br"):
+            with self.subTest(alvo):
+                self.assertFalse(cnpj.parece(alvo))
+
     def test_matriz_e_filial_tem_a_mesma_raiz(self):
         self.assertEqual(cnpj.raiz("12.ABC.345/01DE-35"), cnpj.raiz("12ABC3450002XX"))
 

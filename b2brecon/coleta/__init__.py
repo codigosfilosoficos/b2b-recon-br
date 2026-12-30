@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
 from b2brecon.dns import Resolvedor
@@ -26,6 +26,10 @@ class Meios:
     token_transparencia: str = ""
     usuario_github: str = ""
     seletores_dkim: tuple[str, ...] = field(default=())
+
+    def com_site(self, site: str) -> Meios:
+        """Os mesmos meios, apontados para outro site."""
+        return replace(self, contexto=replace(self.contexto, alvo=site, dominio=site))
 
 
 _FORMATOS = (

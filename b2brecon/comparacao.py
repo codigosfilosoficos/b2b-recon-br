@@ -49,9 +49,9 @@ def comparar(anterior: Any, atual: Dossie) -> Comparacao:
             f"e esta versão lê o formato {ESQUEMA}"
         )
     novo = atual.para_json()
-    dominio = (anterior.get("contexto") or {}).get("dominio")
-    if dominio != novo["contexto"]["dominio"]:
-        raise ComparacaoInvalida(f"o arquivo é de outro domínio ({limpar(dominio, 80)})")
+    if not _mesmo_fornecedor(anterior, novo):
+        alvo = limpar((anterior.get("contexto") or {}).get("alvo"), 80) or "sem alvo"
+        raise ComparacaoInvalida(f"o arquivo é de outro fornecedor ({alvo})")
 
     resultado = Comparacao(
         anterior_em=limpar(anterior.get("gerado_em"), 40),
@@ -59,6 +59,14 @@ def comparar(anterior: Any, atual: Dossie) -> Comparacao:
     )
     resultado.mudancas = _verificacoes(anterior, novo) + _fatos(anterior, novo)
     return resultado
+
+
+def _mesmo_fornecedor(anterior: dict[str, Any], novo: dict[str, Any]) -> bool:
+    """Compara o domínio ou, quando um dos dois só tem o CNPJ, o CNPJ."""
+    antes, agora = ((d.get("contexto") or {}).get("dominio") for d in (anterior, novo))
+    if not (antes and agora):
+        antes, agora = (_pegar(d, "cnpj_consultado") for d in (anterior, novo))
+    return bool(antes) and antes == agora
 
 
 _ORDEM = ("info", "baixa", "media", "alta", "critica")
@@ -97,12 +105,12 @@ def _pegar(dossie: dict[str, Any], *caminho: str) -> Any:
     return valor
 
 
-# Listas em que entrada e saída de itens importam. O segundo campo diz onde olhar para
-# saber se a fonte respondeu nas duas execuções.
-_LISTAS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("servidores de nomes", ("dns", "ns")),
-    ("servidores de e-mail", ("dns", "mx")),
-    ("fornecedores do fornecedor", ("quartas_partes",)),
+# Listas em que entrada e saída de itens importam. O último campo é a fonte que precisa
+# ter respondido nas duas execuções.
+_LISTAS: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("servidores de nomes", ("dns", "ns"), "dns"),
+    ("servidores de e-mail", ("dns", "mx"), "dns"),
+    ("fornecedores do fornecedor", ("quartas_partes",), "email"),
 )
 _VALORES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Titular do domínio", ("registro", "titular_cnpj")),
@@ -118,9 +126,10 @@ def _fatos(anterior: dict[str, Any], novo: dict[str, Any]) -> list[Mudanca]:
     antes, depois = _subdominios(anterior), _subdominios(novo)
     if antes is not None and depois is not None:
         mudancas += _diferenca("subdomínios ativos", antes, depois)
-    for nome, caminho in _LISTAS:
+    for nome, caminho, fonte in _LISTAS:
         listas = _pegar(anterior, *caminho), _pegar(novo, *caminho)
-        if all(isinstance(x, list) for x in listas):
+        responderam = _pegar(anterior, fonte) and _pegar(novo, fonte)
+        if responderam and all(isinstance(x, list) for x in listas):
             mudancas += _diferenca(nome, set(map(str, listas[0])), set(map(str, listas[1])))
     for nome, caminho in _VALORES:
         velho, atual = _pegar(anterior, *caminho), _pegar(novo, *caminho)

@@ -17,10 +17,11 @@ from b2brecon import cli, demo
 from b2brecon.comparacao import ComparacaoInvalida, comparar
 from b2brecon.modelo import Situacao, Subdominio, Superficie
 from b2brecon.motor import investigar
+from b2brecon.rede import ErroFonte, NaoEncontrado
 from b2brecon.regras import CATALOGO
 from b2brecon.relatorio import catalogo, dados, identidade, markdown, pagina, ressalva, terminal
-from tests.apoio import CNPJ_A, AlvoFalso, montar
-from tests.test_coleta import RDAP_BR, RECEITA, visita
+from tests.apoio import AGORA, CNPJ_A, CNPJ_B, AlvoFalso, montar
+from tests.test_coleta import OPENCNPJ, RDAP_BR, RECEITA, visita
 
 RAIZ = Path(__file__).resolve().parent.parent
 D = "empresa.com.br"
@@ -47,6 +48,12 @@ def rodar(*argumentos):
     return codigo, saida.getvalue(), erros.getvalue()
 
 
+def so_cnpj(**opcoes):
+    meios = montar("", cnpj=CNPJ_A, **opcoes)
+    meios.contexto.alvo = "12.ABC.345/01DE-35"
+    return meios
+
+
 def demonstracao():
     opcoes = cli.criar_analisador().parse_args(["--demo"])
     return investigar(demo.montar(opcoes))
@@ -71,6 +78,10 @@ class Motor(unittest.TestCase):
         self.assertEqual(situacoes["Registro do domínio"], "erro")
         self.assertEqual(situacoes["Certificados públicos"], "erro")
         self.assertEqual(situacoes["Receita Federal"], "ok")
+        # Consulta de sanções que falha não é ficha limpa.
+        self.assertEqual(situacoes["Sanções (CEIS e CNEP)"], "erro")
+        sancoes = next(v for v in dossie.verificacoes if v.id == "EMP-06")
+        self.assertIs(sancoes.situacao, Situacao.INCONCLUSIVA)
 
     def test_descobre_o_cnpj_pelo_titular_do_dominio(self):
         fontes = {"https://rdap.registro.br/": RDAP_BR, "https://brasilapi.com.br/": RECEITA}
@@ -110,6 +121,59 @@ class Motor(unittest.TestCase):
         self.assertEqual(dossie.fatos.cnpjs_no_site, [CNPJ_A])
         self.assertEqual(dossie.fatos.origem_cnpjs, "cópia de 02/01/2025")
         self.assertEqual(dossie.fatos.empresa.cnpj, CNPJ_A)
+
+    def test_so_com_o_cnpj_acha_o_site_e_investiga_tudo(self):
+        fontes = {
+            "https://rdap.registro.br/": RDAP_BR,
+            "https://brasilapi.com.br/": RECEITA,
+            f"{OPENCNPJ}?datasets=receita": {"email": f"nf@{D}"},
+            OPENCNPJ: {"ceis": None, "cnep": None},
+        }
+        meios = so_cnpj(fontes=fontes, zona={(D, "NS"): ["a.x", "b.x"]})
+        dossie = investigar(meios)
+        self.assertEqual((dossie.contexto.alvo, dossie.contexto.dominio), (D, D))
+        busca = next(f for f in dossie.fontes if f.nome == "Busca do site pelo CNPJ")
+        self.assertEqual(busca.detalhe, f"{D}, registrado no CNPJ da empresa")
+        situacoes = {v.id: v.situacao for v in dossie.verificacoes}
+        for regra in ("EMP-01", "EMP-06", "DOM-01", "DOM-05", "DNS-01"):
+            self.assertIs(situacoes[regra], Situacao.OK, regra)
+        receita = [u for u, _ in meios.fontes.pedidos if u.startswith("https://brasilapi.com.br/")]
+        self.assertEqual(len(receita), 1)
+
+    def test_so_com_o_cnpj_e_sem_site_nao_ha_risco_baixo(self):
+        fontes = {
+            "https://brasilapi.com.br/": RECEITA,
+            f"{OPENCNPJ}?datasets=receita": {"email": "empresa@gmail.com"},
+            OPENCNPJ: {"ceis": None, "cnep": None},
+            "https://api.github.com/": ErroFonte("HTTP 403"),
+        }
+        meios = so_cnpj(fontes=fontes)
+        meios.usuario_github = "empresa"
+        dossie = investigar(meios)
+        self.assertEqual((dossie.nivel, dossie.contexto.dominio), ("inconclusivo", ""))
+        self.assertEqual(dossie.contexto.alvo, "12.ABC.345/01DE-35")
+        self.assertEqual(
+            {f.nome: f.situacao for f in dossie.fontes},
+            {
+                "Busca do site pelo CNPJ": "vazia",
+                "GitHub": "erro",
+                "Receita Federal": "ok",
+                "Sanções (CEIS e CNEP)": "ok",
+            },
+        )
+        self.assertTrue(ressalva(dossie).startswith("O site da empresa não foi achado"))
+        for formato in (terminal, markdown, pagina):
+            texto = formato.renderizar(dossie)
+            self.assertIn("12.ABC.345/01DE-35", texto)
+            self.assertIn("Falta o site da empresa", texto)
+            self.assertRegex(texto, r"\d\d verificações")
+
+    def test_cnpj_que_nao_existe_nao_gera_busca(self):
+        ausente = NaoEncontrado("404")
+        fontes = {"https://brasilapi.com.br/": ausente, "https://minhareceita.org/": ausente}
+        dossie = investigar(so_cnpj(fontes=fontes))
+        self.assertNotIn("Busca do site pelo CNPJ", [f.nome for f in dossie.fontes])
+        self.assertIn("EMP-01", [v.id for v in dossie.achados])
 
     def test_subdominio_de_plataforma_nao_culpa_o_fornecedor(self):
         meios = montar("loja.vercel.app", plataforma="vercel.app")
@@ -156,10 +220,21 @@ class Comparacao(unittest.TestCase):
         self.assertIn("piorou DNS-06", texto)
         self.assertIn("Novos subdomínios ativos", texto)
 
-    def test_fonte_que_falha_agora_nao_gera_piora(self):
-        # Na demonstração, a consulta de sanções é pulada; antes, ela tinha passado.
-        self.verificacao("EMP-06").update(situacao="ok", severidade="info")
+    def test_fonte_que_falha_agora_nao_gera_mudanca(self):
+        self.assertTrue(self.atual.fatos.quartas_partes)
+        self.atual.fatos.email, self.atual.fatos.quartas_partes = None, []
+        for v in self.atual.verificacoes:
+            if v.id.startswith("EML"):
+                v.situacao = Situacao.INCONCLUSIVA
         self.assertEqual(self.textos(), [])
+
+    def test_mesmo_cnpj_com_e_sem_site(self):
+        # Ontem a busca achou o site; hoje, não. Continua sendo o mesmo fornecedor.
+        self.atual.contexto = replace(self.atual.contexto, alvo="12.ABC.345/01DE-35", dominio="")
+        self.assertEqual(self.textos(), [])
+        self.atual.fatos.cnpj_consultado = CNPJ_B
+        with self.assertRaises(ComparacaoInvalida):
+            self.textos()
 
     def test_aponta_mudancas_nos_dados(self):
         fatos = self.anterior["fatos"]
@@ -176,6 +251,9 @@ class Comparacao(unittest.TestCase):
         for errado in ([], {}, {"verificacoes": []}, {**self.anterior, "esquema": 99}, outro):
             with self.subTest(str(errado)[:40]), self.assertRaises(ComparacaoInvalida):
                 comparar(errado, self.atual)
+        self.atual.fatos.cnpj_consultado = None
+        with self.assertRaises(ComparacaoInvalida):
+            comparar({**self.anterior, "contexto": {}, "fatos": {}}, self.atual)
 
 
 VENENO = (
@@ -438,6 +516,9 @@ class LinhaDeComando(unittest.TestCase):
             ("com.br",): "sufixo público",
             ("10.0.0.1",): "não um endereço IP",
             (D, "--cnpj", "12.345.678/0001-00"): "dígitos verificadores",
+            ("12.345.678/0001-00",): "dígitos verificadores",
+            ("1234567000195",): "zero do começo",
+            (CNPJ_A, "--cnpj", CNPJ_B): "CNPJs diferentes",
             (D, "--demo"): "informe um alvo",
             (D, "--desde", "99"): "quatro dígitos",
             (D, "--github", "../x"): "GitHub inválido",
@@ -457,21 +538,54 @@ class LinhaDeComando(unittest.TestCase):
         lista = self.pasta / "lista.csv"
         lista.write_text(
             "\ufeff# fornecedores\nhttps://www.empresa.com.br/;12.ABC.345/01DE-35\n\n"
-            "outra.com.br # sem CNPJ\nwww.empresa.com.br\n",
+            "outra.com.br # sem CNPJ\nwww.empresa.com.br\n"
+            f"12.ABC.345/01DE-35\n12abc34501de35\n{CNPJ_B}\n",
             encoding="utf-8",
         )
         alvos = cli.ler_lista(str(lista))
         self.assertEqual(
             [(a.host, a.cnpj) for a in alvos],
-            [("www.empresa.com.br", CNPJ_A), ("outra.com.br", None)],
+            [
+                ("www.empresa.com.br", CNPJ_A),
+                ("outra.com.br", None),
+                ("", CNPJ_A),
+                ("", CNPJ_B),
+            ],
         )
+
+    def test_cnpj_como_alvo(self):
+        chamadas = []
+
+        def meios(_, alvo, __):
+            chamadas.append(alvo)
+            return so_cnpj(fontes={"https://brasilapi.com.br/": RECEITA})
+
+        with mock.patch.object(cli, "montar_meios", meios):
+            for argumentos in (
+                (CNPJ_A,),
+                ("--cnpj", "12.ABC.345/01DE-35"),
+                (CNPJ_A, "--cnpj", CNPJ_A),
+            ):
+                pasta = self.pasta / str(len(chamadas))
+                self.assertEqual(rodar(*argumentos, "--quieto", "--pasta", str(pasta))[0], 0)
+                self.assertEqual(chamadas[-1], cli.Alvo("", CNPJ_A))
+                nomes = {a.name.split("_")[0] for a in pasta.iterdir()}
+                self.assertEqual(nomes, {"12.ABC.345-01DE-35"})
+        contexto = cli.montar_meios(
+            cli.criar_analisador().parse_args([CNPJ_A]), chamadas[0], AGORA
+        ).contexto
+        self.assertEqual((contexto.alvo, contexto.dominio), ("12.ABC.345/01DE-35", ""))
 
     def test_lista_termina_com_resumo_do_maior_risco_para_o_menor(self):
         lista = self.pasta / "lista.txt"
-        lista.write_text("calmo.com.br\nbaixado.com.br;12.ABC.345/01DE-35\n", encoding="utf-8")
+        lista.write_text(
+            "calmo.com.br\nbaixado.com.br;12.ABC.345/01DE-35\n12ABC34501DE35\n", encoding="utf-8"
+        )
 
         def meios(_, alvo, __):
             baixada = {**RECEITA, "descricao_situacao_cadastral": "BAIXADA"}
+            if not alvo.host:
+                return so_cnpj()
             fontes = {"https://brasilapi.com.br/": baixada} if alvo.cnpj else {}
             zona = {(alvo.host, "NS"): ["a.x", "b.x"]}
             return montar(alvo.host, fontes=fontes, zona=zona, cnpj=alvo.cnpj)
@@ -482,9 +596,10 @@ class LinhaDeComando(unittest.TestCase):
             )
         self.assertEqual(codigo, 3)
         resumo = saida[saida.rindex("Fornecedor ") :].splitlines()
-        self.assertTrue(resumo[1].startswith("baixado.com.br  crítico"))
+        self.assertTrue(resumo[1].startswith("baixado.com.br (12.ABC.345/01DE-35)  crítico"))
         self.assertTrue(resumo[2].startswith("calmo.com.br"))
-        self.assertEqual(len(list((self.pasta / "d").iterdir())), 8)
+        self.assertTrue(resumo[3].startswith("12.ABC.345/01DE-35   "))
+        self.assertEqual(len(list((self.pasta / "d").iterdir())), 12)
 
     def test_valor_do_contrato(self):
         for texto, valor in {

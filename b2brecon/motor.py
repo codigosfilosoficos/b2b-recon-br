@@ -7,7 +7,17 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Callable, TypeVar
 
 from b2brecon import ESQUEMA, __version__, regras, risco
-from b2brecon.coleta import Meios, correio, empresa, github, infra, registro, superficie, web
+from b2brecon.coleta import (
+    Meios,
+    correio,
+    empresa,
+    github,
+    infra,
+    procura,
+    registro,
+    superficie,
+    web,
+)
 from b2brecon.modelo import Dossie, Fatos, Fonte
 from b2brecon.rede import ErroFonte, NaoEncontrado
 from b2brecon.texto import data_br, limpar
@@ -61,10 +71,10 @@ class Coleta:
         return resultado
 
 
-def investigar(meios: Meios, avisar: Aviso | None = None) -> Dossie:
-    contexto, fatos = meios.contexto, Fatos()
-    coleta = Coleta(meios, avisar)
-
+def _site(coleta: Coleta, fatos: Fatos) -> None:
+    """Tudo o que se descobre a partir do domínio."""
+    meios = coleta.meios
+    contexto = meios.contexto
     with ThreadPoolExecutor(8) as grupo:
         # Nada aqui depende de outra fonte.
         dns = grupo.submit(coleta.rodar, "DNS", lambda: infra.coletar_dns(meios))
@@ -132,8 +142,22 @@ def investigar(meios: Meios, avisar: Aviso | None = None) -> Dossie:
             if fatos.historico:
                 fatos.origem_cnpjs = f"cópia de {data_br(fatos.historico.ultima_captura)}"
 
-    _empresa(coleta, fatos)
-    _rede(coleta, fatos)
+
+def investigar(meios: Meios, avisar: Aviso | None = None) -> Dossie:
+    fatos = Fatos()
+    coleta = Coleta(meios, avisar)
+    if not meios.contexto.dominio:
+        # Só veio o CNPJ: primeiro a empresa, depois o site dela.
+        _empresa(coleta, fatos)
+        _achar_site(coleta, fatos)
+    contexto = coleta.meios.contexto
+    if contexto.dominio:
+        _site(coleta, fatos)
+        if not fatos.cnpj_consultado:
+            _empresa(coleta, fatos)
+        _rede(coleta, fatos)
+    elif meios.usuario_github:
+        fatos.github = coleta.rodar("GitHub", lambda: github.coletar(meios))
 
     verificacoes = regras.avaliar(fatos, contexto, meios.agora)
     return Dossie(
@@ -155,6 +179,19 @@ def _resumir_superficie(resultado: tuple[object, list[str]]) -> str:
     dados, avisos = resultado
     fontes = ", ".join(getattr(dados, "fontes", []))
     return f"{fontes}. Sem resposta: {'; '.join(avisos)}" if avisos else fontes
+
+
+def _achar_site(coleta: Coleta, fatos: Fatos) -> None:
+    meios, numero = coleta.meios, fatos.cnpj_consultado
+    if not numero or fatos.empresa_inexistente:
+        return
+    achado = coleta.rodar(
+        "Busca do site pelo CNPJ",
+        lambda: procura.coletar(meios, numero, fatos.empresa),
+        detalhar=lambda r: f"{r[0]}, {r[1]}",
+    )
+    if achado:
+        coleta.meios = meios.com_site(achado[0])
 
 
 def _empresa(coleta: Coleta, fatos: Fatos) -> None:
@@ -180,12 +217,12 @@ def _empresa(coleta: Coleta, fatos: Fatos) -> None:
     fatos.empresa = coleta.rodar(  # type: ignore[assignment]
         "Receita Federal", consultar, detalhar=lambda _: f"CNPJ {origem}"
     )
-    if meios.token_transparencia:
-        fatos.sancoes = coleta.rodar(
-            "Portal da Transparência (CEIS e CNEP)", lambda: empresa.coletar_sancoes(meios, cnpj)
-        )
-    else:
-        coleta.pular("Portal da Transparência (CEIS e CNEP)", "sem PORTAL_TRANSPARENCIA_TOKEN")
+    sancoes = coleta.rodar(
+        "Sanções (CEIS e CNEP)",
+        lambda: empresa.coletar_sancoes(meios, cnpj),
+        detalhar=lambda r: r[1],
+    )
+    fatos.sancoes = sancoes[0] if sancoes else None
 
 
 MAX_IPS = 60

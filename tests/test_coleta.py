@@ -2,9 +2,20 @@
 
 import unittest
 
-from b2brecon.coleta import correio, empresa, github, infra, registro, superficie, web
+from b2brecon import cnpj
+from b2brecon.coleta import (
+    correio,
+    empresa,
+    github,
+    infra,
+    procura,
+    registro,
+    superficie,
+    web,
+)
 from b2brecon.dns import ErroDNS, Registro, RespostaDNS
 from b2brecon.dominio import classificar
+from b2brecon.modelo import Sancao
 from b2brecon.rede import ErroFonte, InfoTLS, NaoEncontrado, PortaFechada, Resposta, Visita
 from tests.apoio import CNPJ_A, CNPJ_B, AlvoFalso, montar
 
@@ -103,7 +114,7 @@ RECEITA = {
     "capital_social": 50000,
     "identificador_matriz_filial": 1,
     "opcao_pelo_mei": None,
-    "email": "FINANCEIRO@GMAIL.COM",
+    "email": None,  # os espelhos apagam este campo antes de publicar
     "qsa": [
         {"nome_socio": "MARIA DA SILVA", "identificador_de_socio": 2},
         {"nome_socio": "HOLDING SA", "identificador_de_socio": 1},
@@ -116,7 +127,7 @@ class Empresa(unittest.TestCase):
         e = empresa.coletar(montar(fontes={"https://brasilapi.com.br/": RECEITA}), CNPJ_A)
         self.assertEqual((e.situacao, e.abertura, e.capital), ("ATIVA", "2010-03-04", 50000.0))
         self.assertEqual([s.nome for s in e.socios], ["M. da S.", "HOLDING SA"])
-        self.assertEqual((e.dominio_email, e.mei, e.matriz), ("gmail.com", False, True))
+        self.assertEqual((e.mei, e.matriz), (False, True))
 
     def test_codigo_da_natureza_juridica(self):
         for bruto, esperado in ((3999, 3999), ("2062", 2062), (0, None), ("x", None), (None, None)):
@@ -155,10 +166,166 @@ class Empresa(unittest.TestCase):
         geral = [registro_ceis("00.000.000/0001-91"), registro_ceis("12.ABC.345/01DE-35"), {}]
         meios = montar(fontes={"https://api.portaldatransparencia.gov.br/": geral})
         meios.token_transparencia = "chave"
-        sancoes = empresa.coletar_sancoes(meios, CNPJ_A)
+        sancoes, origem = empresa.coletar_sancoes(meios, CNPJ_A)
+        self.assertEqual(origem, "Portal da Transparência")
         self.assertEqual([s.cadastro for s in sancoes], ["CEIS", "CNEP"])
         self.assertEqual((sancoes[0].inicio, sancoes[0].fim), ("2024-06-25", None))
         self.assertEqual(meios.fontes.pedidos[0][1]["cabecalhos"]["chave-api-dados"], "chave")
+
+    def test_sem_chave_usa_a_copia_das_sancoes(self):
+        multa = {
+            "categoria": "Multa - Lei da Empresa Limpa",
+            "orgao_sancionador": "Prefeitura",
+            "data_inicio": "25/06/2024",
+            "data_final": "",
+        }
+        copia = {"ceis": None, "cnep": {"updated_at": "x", "sancoes": [multa]}}
+        meios = montar(fontes={f"{OPENCNPJ}?datasets=ceis,cnep": copia})
+        sancoes, origem = empresa.coletar_sancoes(meios, CNPJ_A)
+        self.assertEqual(origem, "cópia mensal do OpenCNPJ")
+        self.assertEqual(
+            sancoes,
+            [Sancao("CNEP", "Multa - Lei da Empresa Limpa", "Prefeitura", "2024-06-25", None)],
+        )
+
+    def test_chave_recusada_cai_para_a_copia_e_avisa(self):
+        fontes = {
+            "https://api.portaldatransparencia.gov.br/": ErroFonte("HTTP 401"),
+            OPENCNPJ: {"ceis": None, "cnep": None},
+        }
+        meios = montar(fontes=fontes)
+        meios.token_transparencia = "vencida"
+        sancoes, origem = empresa.coletar_sancoes(meios, CNPJ_A)
+        self.assertEqual(sancoes, [])
+        self.assertIn("chave recusada", origem)
+
+    def test_lista_de_sancoes_ausente_nao_e_ficha_limpa(self):
+        for resposta in ({}, {"ceis": None}, [], {"error": "invalid dataset: cnep"}):
+            with self.subTest(str(resposta)), self.assertRaises(ErroFonte):
+                empresa.coletar_sancoes(montar(fontes={OPENCNPJ: resposta}), CNPJ_A)
+
+
+OPENCNPJ = f"https://api.opencnpj.org/{CNPJ_A}"
+WAYBACK = {
+    "https://web.archive.org/cdx": [["timestamp", "original"], ["20250102030405", "http://x/"]],
+    "https://web.archive.org/web/": b"CNPJ 12.ABC.345/01DE-35",
+}
+
+
+def titular(numero):
+    registrante = {**RDAP_BR["entities"][0]}
+    registrante["publicIds"] = [{"type": "cnpj", "identifier": cnpj.formatar(numero)}]
+    return {**RDAP_BR, "entities": [registrante]}
+
+
+class Procura(unittest.TestCase):
+    """Um palpite aceito sem prova colocaria o site de outra empresa no dossiê."""
+
+    def procurar(self, email=None, titulares=None, fontes=None, numero=CNPJ_A, **cadastro):
+        """`titulares` diz quem registrou cada domínio; só os que estão ali existem."""
+        titulares = titulares or {}
+        self.meios = montar(
+            "",
+            fontes={
+                **{f"{REGISTRO}{nome}": titular(n) for nome, n in titulares.items()},
+                REGISTRO: NaoEncontrado("404"),
+                "https://api.opencnpj.org/": {"email": email},
+                "https://web.archive.org/cdx": [["timestamp", "original"]],
+                **(fontes or {}),
+            },
+            zona={(nome, "NS"): ["a.x"] for nome in titulares},
+        )
+        dados = {**RECEITA, "razao_social": "", **cadastro}
+        return procura.coletar(self.meios, numero, empresa.interpretar(dados, numero))
+
+    def pedidos(self, comeco):
+        return [url for url, _ in self.meios.fontes.pedidos if url.startswith(comeco)]
+
+    def test_dominio_do_email_registrado_no_cnpj(self):
+        achado = self.procurar("NF@Mail.EMPRESA.com.br ", {D: CNPJ_A})
+        self.assertEqual(achado, (D, "registrado no CNPJ da empresa"))
+
+    def test_filial_vale_como_a_mesma_empresa(self):
+        filial = CNPJ_A[:8] + "0002"
+        filial += cnpj.digitos_verificadores(filial)
+        self.assertEqual(self.procurar(f"a@{D}", {D: CNPJ_A}, numero=filial)[0], D)
+
+    def test_dominio_do_contador_e_recusado(self):
+        with self.assertRaises(NaoEncontrado) as contexto:
+            self.procurar("fiscal@contador.com.br", {"contador.com.br": CNPJ_B})
+        self.assertIn("usa contador.com.br, sem prova", str(contexto.exception))
+
+    def test_dominio_declarado_vale_se_a_pagina_mostra_o_cnpj(self):
+        achado = self.procurar("oi@empresa.com", fontes=WAYBACK)
+        self.assertEqual(achado[0], "empresa.com")
+        self.assertIn("a página mostra o CNPJ", achado[1])
+        self.assertEqual(self.pedidos("https://rdap.verisign.com/"), [])
+
+    def test_nome_parecido_so_vale_com_o_registro_br(self):
+        nome = {"razao_social": "EMPRESA LTDA"}
+        for email in ("empresa@gmail.com", None, "NAO TEM", ""):
+            with self.subTest(email):
+                self.assertEqual(self.procurar(email, {D: CNPJ_A}, **nome)[0], D)
+        # Um site falso copia o nome e o CNPJ de propósito.
+        with self.assertRaises(NaoEncontrado):
+            self.procurar(None, {D: CNPJ_B}, WAYBACK, **nome)
+        self.assertEqual(self.pedidos("https://web.archive.org/"), [])
+        # O mesmo domínio no e-mail e no nome só é consultado uma vez.
+        with self.assertRaises(NaoEncontrado):
+            self.procurar(f"a@{D}", {D: CNPJ_B}, **nome)
+        self.assertEqual(len(self.pedidos(REGISTRO)), 1)
+
+    def test_falha_nao_vira_nao_existe(self):
+        fora = {"https://api.opencnpj.org/": ErroFonte("HTTP 503")}
+        nome = {"razao_social": "EMPRESA LTDA"}
+        self.assertEqual(self.procurar(None, {D: CNPJ_A}, fora, **nome)[0], D)
+        with self.assertRaises(ErroFonte) as contexto:
+            self.procurar(None, {}, fora, **nome)
+        self.assertNotIsInstance(contexto.exception, NaoEncontrado)
+
+    def test_respeita_o_limite_do_registro_br(self):
+        nome = "ABC DEF GHI JKL MNO PQR STU VWX"
+        alheios = dict.fromkeys(procura.palpites(cadastro(nome_fantasia=nome)), CNPJ_B)
+        self.assertGreater(len(alheios), procura.MAX_TITULARES)
+        with self.assertRaises(NaoEncontrado):
+            self.procurar(None, alheios, nome_fantasia=nome)
+        self.assertEqual(len(self.pedidos(REGISTRO)), procura.MAX_TITULARES)
+        # Se ele recusa a primeira, as outras não são feitas.
+        recusa = {f"{REGISTRO}{alheio}": ErroFonte("HTTP 429") for alheio in alheios}
+        with self.assertRaises(ErroFonte):
+            self.procurar(None, alheios, recusa, nome_fantasia=nome)
+        self.assertEqual(len(self.pedidos(REGISTRO)), 1)
+
+    def test_palpites(self):
+        casos = [
+            (
+                {"razao_social": "PÃO D'ÁVILA & CIA. LTDA - ME"},
+                ["paodavilacia", "paodavila", "pao"],
+            ),
+            ({"nome_fantasia": "CASA DO PÃO"}, ["casadopao", "casapao", "casa"]),
+            ({"nome_fantasia": "XY Z", "razao_social": "99 S. A. EM LIQUIDACAO"}, ["xyz", "xy"]),
+            ({"nome_fantasia": "X"}, []),
+            ({"razao_social": "JOAO DA SILVA", "codigo_natureza_juridica": 2135}, []),
+            ({"razao_social": "JOAO DA SILVA", "opcao_pelo_mei": True}, []),
+            ({"razao_social": "NOME COMPRIDO DEMAIS PARA O REGISTRO"}, None),
+        ]
+        for dados, rotulos in casos:
+            with self.subTest(dados):
+                achados = procura.palpites(cadastro(**dados))
+                if rotulos is None:
+                    self.assertTrue(all(len(a.split(".")[0]) <= 26 for a in achados))
+                    self.assertEqual(achados[0], "nomecompridodemaisregistro.com.br")
+                else:
+                    self.assertEqual(achados, [f"{r}.com.br" for r in rotulos])
+        associacao = cadastro(nome_fantasia="AURORA", codigo_natureza_juridica=3999)
+        self.assertEqual(procura.palpites(associacao), ["aurora.org.br", "aurora.com.br"])
+
+
+REGISTRO = "https://rdap.registro.br/domain/"
+
+
+def cadastro(**dados):
+    return empresa.interpretar({**RECEITA, "razao_social": "", **dados}, CNPJ_A)
 
 
 class SPF(unittest.TestCase):
